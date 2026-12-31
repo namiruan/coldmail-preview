@@ -1,7 +1,7 @@
 # 콜드메일 성과 — 시트 연결
 
 성과 숫자는 지금처럼 **구글 시트와 앱스 스크립트가 셉니다.** 미리보기 사이트의
-[성과 화면](https://namiruan.github.io/coldmail-preview/performance)은 그 시트를 읽어
+성과 화면(시안 목록의 📊 아이콘)은 그 시트를 읽어
 보기 좋게 보여 주고, 「지금 갱신」으로 BigQuery 갱신을 대신 눌러 줄 뿐입니다.
 매일 오전 9시 자동 갱신도 그대로 돕니다.
 
@@ -53,7 +53,7 @@ Apps Script 왼쪽 **⚙️ 프로젝트 설정 → 스크립트 속성 → 속�
 
 ### 4. 성과 화면에 넣기
 
-[성과 화면](https://namiruan.github.io/coldmail-preview/performance)을 열면 주소와 키를
+[미리보기 사이트](https://namiruan.github.io/coldmail-preview/)에서 시안 목록의 📊 아이콘을 누르면 주소와 키를
 묻습니다. 3에서 복사한 URL과 2의 `API_KEY` 를 넣으면 끝입니다. 이 값은 그 브라우저에만
 저장되므로, 다른 사람은 각자 한 번씩 넣습니다.
 

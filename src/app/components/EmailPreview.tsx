@@ -3,14 +3,14 @@ import { useNavigate, useSearchParams } from 'react-router';
 import {
   Monitor, Smartphone, Check, Mail,
   ChevronDown, ChevronLeft, ChevronUp, Star,
-  MoreHorizontal, Sun, Moon, AlertTriangle, Code2, FileCode2, Settings, EyeOff,
+  MoreHorizontal, Sun, Moon, AlertTriangle, Code2, FileCode2, Settings, EyeOff, BarChart3,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DEFAULT_TEMPLATES, type TemplateStatus } from '../data/defaultTemplates';
 import { blobUrl, DOC_PATH } from '../data/repo';
 import { variantKind } from '../data/variantKind.js';
 import { EditorPanel } from './EditorPanel';
-import { AppNav } from './AppNav';
+import { PerformancePanel, type PerfScope } from './PerformancePanel';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { editUrl } from '../data/repo';
 
@@ -275,10 +275,38 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
   const templates = DEFAULT_TEMPLATES;
   const navigate = useNavigate();
   // 성과 화면에서 「09a 보기」로 넘어오면 ?t=09a 로 그 시안을 연다.
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const linked = templates.find(t => t.key === params.get('t'));
+
+  /** 같은 목록 항목(분류·그룹·이름이 같은 A/B 묶음) */
+  const entryOf = useCallback((t: typeof templates[number]) =>
+    templates.filter(x => x.category === t.category && x.group === t.group && x.label === t.label),
+  [templates]);
+
+  /**
+   * 성과 보기. null 이면 미리보기.
+   * 주소에 남겨 두어 새로고침·공유해도 같은 화면이 열린다.
+   *   ?t=09a&perf=entry   → 그 항목의 성과
+   *   ?perf=콜드메일       → 분류 전체 성과
+   */
+  const [perf, setPerf] = useState<PerfScope | null>(() => {
+    const v = params.get('perf');
+    if (!v) return null;
+    if (v === 'entry') return linked ? { kind: 'entry', title: linked.label, templates: entryOf(linked) } : null;
+    return { kind: 'category', name: v };
+  });
   // A/B 묶음은 id를 공유하므로 선택 상태는 줄마다 고유한 key로 잡는다.
   const [activeKey, setActiveKey] = useState(linked?.key ?? templates[0]?.key ?? '01');
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (perf?.kind === 'category') next.set('perf', perf.name);
+    else {
+      next.set('t', activeKey);
+      if (perf) next.set('perf', 'entry');
+    }
+    if (next.toString() !== params.toString()) setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [perf, activeKey]);
   const [device, setDevice] = useState<DeviceMode>('desktop');
   const [darkMode, setDarkMode] = useState(false);
 
@@ -375,6 +403,13 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
   }, []);
 
   const current = templates.find(t => t.key === activeKey) ?? templates[0];
+
+  // 성과를 보는 중에 위·아래 화살표로 옮기면 옮겨 간 메일의 성과를 보여 준다
+  useEffect(() => {
+    if (perf?.kind === 'entry' && !perf.templates.some(t => t.key === current.key)) {
+      setPerf({ kind: 'entry', title: current.label, templates: entryOf(current) });
+    }
+  }, [current, perf, entryOf]);
   const sourceHtml = draft ?? current.html;
   const subject = getSubject(sourceHtml);
 
@@ -462,9 +497,8 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
           </a>
         </div>
 
-        <AppNav />
-
-        <div className="app__tools">
+        {/* 미리보기 도구 — 성과를 보는 동안에는 쓸 데가 없어 감춘다 */}
+        <div className="app__tools" hidden={perf !== null}>
           <Segment<DeviceMode>
             label="미리보기 기기"
             value={device}
@@ -527,7 +561,18 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
             {sections.map(sec => (
               <div key={sec.name} className="rail__block">
                 {/* 대분류 — 콜드메일 / 발신템플릿. 구역이므로 위에 선을 긋는다 */}
-                <div className="rail__section">{sec.name}</div>
+                <div className="rail__section">
+                  <span>{sec.name}</span>
+                  <button
+                    onClick={() => setPerf({ kind: 'category', name: sec.name })}
+                    aria-pressed={perf?.kind === 'category' && perf.name === sec.name}
+                    title={`${sec.name} 전체 성과 보기`}
+                    aria-label={`${sec.name} 전체 성과 보기`}
+                    className={`rail__section-perf${perf?.kind === 'category' && perf.name === sec.name ? ' rail__section-perf--on' : ''}`}
+                  >
+                    <BarChart3 className="ico-sm" />
+                  </button>
+                </div>
 
                 {sec.groups.map(g => {
                   const isCollapsed = collapsed.has(g.name);
@@ -556,11 +601,12 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                         const shown = entry.variants.find(v => v.key === activeKey) ?? entry.variants[0];
                         const isActive = entry.variants.some(v => v.key === activeKey);
                         const hasVariants = entry.variants.length > 1;
+                        const perfOn = perf?.kind === 'entry' && perf.templates[0]?.key === entry.variants[0].key;
                         return (
                           <div className="rail__entry" key={`${entry.label}-${entry.variants[0].key}`}>
                             <div className={`rail__item${isActive ? ' rail__item--on' : ''}`}>
                               <button
-                                onClick={() => setActiveKey(shown.key)}
+                                onClick={() => { setActiveKey(shown.key); setPerf(null); }}
                                 title={`${entry.label} — ${STATUS_LABEL[shown.status]}`}
                                 className="rail__item-btn"
                               >
@@ -573,18 +619,32 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                                   A/B가 있으면 이 줄은 묶음 이름일 뿐 가리키는 파일이
                                   하나가 아니다. 그때는 어느 시안인지 고른 뒤, 아래
                                   시안 줄에서 그 파일로 간다. */}
-                              {!hasVariants && (
-                                <a
-                                  href={blobUrl(shown.path)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={`GitHub에서 원본 열기 — ${shown.path}`}
-                                  aria-label={`${shown.name} 원본 소스를 GitHub에서 열기`}
-                                  className="rail__source"
+                              <div className="rail__actions">
+                                <button
+                                  onClick={() => {
+                                    setActiveKey(shown.key);
+                                    setPerf({ kind: 'entry', title: entry.label, templates: entry.variants });
+                                  }}
+                                  aria-pressed={perfOn}
+                                  title={`${entry.label} 성과 보기`}
+                                  aria-label={`${entry.label} 성과 보기`}
+                                  className={`rail__act${perfOn ? ' rail__act--on' : ''}`}
                                 >
-                                  <FileCode2 className="ico-sm" />
-                                </a>
-                              )}
+                                  <BarChart3 className="ico-sm" />
+                                </button>
+                                {!hasVariants && (
+                                  <a
+                                    href={blobUrl(shown.path)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`GitHub에서 원본 열기 — ${shown.path}`}
+                                    aria-label={`${shown.name} 원본 소스를 GitHub에서 열기`}
+                                    className="rail__act"
+                                  >
+                                    <FileCode2 className="ico-sm" />
+                                  </a>
+                                )}
+                              </div>
                             </div>
 
                             {/* 시안 A/B — 제목만 다른 A/B도 파일이 따로이므로 원본은 해당 .html 로 간다 */}
@@ -657,8 +717,23 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
           </div>
         </aside>
 
-        {/* ── Preview Area ── */}
-        {editorOpen ? (
+        {/* ── Preview Area ── 성과를 열면 그 자리를 성과가 쓴다 */}
+        {perf ? (
+          <main className="stage stage--perf">
+            <PerformancePanel
+              scope={perf}
+              onClose={() => setPerf(null)}
+              onOpenTemplate={key => {
+                const t = templates.find(x => x.key === key);
+                if (t) {
+                  setHidden(prev => { const n = new Set(prev); n.delete(t.status); return n; });
+                  setActiveKey(t.key);
+                }
+                setPerf(null);
+              }}
+            />
+          </main>
+        ) : editorOpen ? (
           <PanelGroup direction="horizontal" className="flex-1 overflow-hidden">
             <Panel defaultSize={58} minSize={30}>
               <div className="stage h-full">{stage}</div>

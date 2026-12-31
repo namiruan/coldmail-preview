@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
 import {
-  Mail, RefreshCw, Settings, AlertTriangle, BarChart3, ExternalLink, Trophy, Eye, X,
+  RefreshCw, Settings, AlertTriangle, BarChart3, ExternalLink, Trophy, Eye, X, SearchX,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
 import { toast } from 'sonner';
-import { AppNav } from './AppNav';
 import { blobUrl } from '../data/repo';
+import type { EmailTemplate } from '../data/defaultTemplates';
 import {
   fetchSheet, loadSettings, saveSettings, toPeriods, rate, pct, int, periodLabel, ERROR_KO,
   type Period, type Settings as Conf, type Variant, type SheetRow,
@@ -106,7 +105,9 @@ function Funnel({ v, max }: { v: Variant; max: number }) {
   );
 }
 
-function VariantCard({ v, others, max }: { v: Variant; others: Variant[]; max: number }) {
+function VariantCard({ v, others, max, onOpen }: {
+  v: Variant; others: Variant[]; max: number; onOpen: (key: string) => void;
+}) {
   const open = rate(v.opened, v.sent);
   const conv = rate(v.formEnds, v.opened);
   const best = (f: (x: Variant) => number | null) => {
@@ -125,9 +126,9 @@ function VariantCard({ v, others, max }: { v: Variant; others: Variant[]; max: n
         {v.test && <span className="badge badge--neutral badge--md text-badge">{v.test}</span>}
         <span className="perf-spacer" />
         {v.template && (
-          <Link to={`/?t=${v.template.key}`} className="btn btn--ghost btn--xs text-button-sm" title={`${v.template.path} 미리보기`}>
+          <button onClick={() => onOpen(v.template!.key)} className="btn btn--ghost btn--xs text-button-sm" title={`${v.template.path} 미리보기`}>
             <Eye className="ico-sm" />{v.template.key} 보기
-          </Link>
+          </button>
         )}
       </header>
       {v.subject && <p className="perf-card__subject text-body" title={v.subject}>{v.subject}</p>}
@@ -211,19 +212,53 @@ function Trend({ periods, metric, title, digits }: {
 }
 
 /* ══════════════════════════════════════════
-   화면
+   데이터 — 패널을 닫았다 열어도 다시 부르지 않게 모듈에 둔다
 ══════════════════════════════════════════ */
-export function PerformancePage() {
+let cache: { rows: SheetRow[]; updatedAt: string | null } | null = null;
+
+/** 무엇의 성과를 볼지. 목록 항목(시안 묶음) 하나, 또는 분류(콜드메일·발신템플릿) 전체. */
+export type PerfScope =
+  | { kind: 'entry'; title: string; templates: EmailTemplate[] }
+  | { kind: 'category'; name: string };
+
+/**
+ * 시트는 콜드메일만 적는다. 그래서 콜드메일 분류는 시트 전체이고(시안을 못 이은 줄도
+ * 콜드메일이다), 다른 분류는 시안이 이어진 줄만 본다 — 지금은 없다.
+ */
+function inScope(p: Period, scope: PerfScope): Period | null {
+  if (scope.kind === 'category') {
+    if (scope.name === '콜드메일') return p;
+    return p.variants.some(v => v.template?.category === scope.name) ? p : null;
+  }
+  const keys = new Set(scope.templates.map(t => t.key));
+  return p.variants.some(v => v.template && keys.has(v.template.key)) ? p : null;
+}
+
+/* ══════════════════════════════════════════
+   패널
+══════════════════════════════════════════ */
+export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
+  scope: PerfScope;
+  /** 시안 미리보기로 가기 */
+  onOpenTemplate: (key: string) => void;
+  onClose: () => void;
+}) {
   const [conf, setConf] = useState<Conf>(loadSettings);
   const [editing, setEditing] = useState(false);
-  const [rows, setRows] = useState<SheetRow[] | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [rows, setRows] = useState<SheetRow[] | null>(cache?.rows ?? null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(cache?.updatedAt ?? null);
   const [loading, setLoading] = useState<'load' | 'update' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [log, setLog] = useState<string[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const ready = conf.url !== '' && conf.key !== '';
+  const isCategory = scope.kind === 'category';
+  const title = isCategory ? `${scope.name} 전체 성과` : `${scope.title} 성과`;
+
+  // 보는 대상이 바뀌면 고른 기간을 처음(가장 최근)으로
+  const scopeKey = isCategory ? `c:${scope.name}` : `e:${scope.templates.map(t => t.key).join(',')}`;
+  useEffect(() => { setSelectedId(null); }, [scopeKey]);
 
   const run = useCallback(async (action?: 'update') => {
     if (!ready) return;
@@ -232,8 +267,9 @@ export function PerformancePage() {
     try {
       const res = await fetchSheet(conf, action);
       if (!res.ok) throw new Error(ERROR_KO[res.error ?? ''] ?? res.error ?? '알 수 없는 오류');
-      setRows(res.rows ?? []);
-      setUpdatedAt(res.updatedAt ?? null);
+      cache = { rows: res.rows ?? [], updatedAt: res.updatedAt ?? null };
+      setRows(cache.rows);
+      setUpdatedAt(cache.updatedAt);
       if (action === 'update') {
         setLog(res.log ?? []);
         toast.success('BigQuery 숫자를 다시 셌습니다');
@@ -248,13 +284,20 @@ export function PerformancePage() {
     }
   }, [conf, ready]);
 
-  useEffect(() => { run(); }, [run]);
+  // 처음 한 번만 부른다. 그 뒤로는 「지금 갱신」이나 새로고침으로.
+  useEffect(() => { if (!cache) run(); }, [run]);
 
-  const periods = useMemo(() => (rows ? toPeriods(rows) : []), [rows]);
+  const all = useMemo(() => (rows ? toPeriods(rows) : []), [rows]);
+  const periods = useMemo(
+    () => all.map(p => inScope(p, scope)).filter((p): p is Period => p !== null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [all, scopeKey],
+  );
   const selected = periods.find(p => p.id === selectedId) ?? periods[0];
 
   const saveConf = (s: Conf) => {
     saveSettings(s);
+    cache = null;
     setConf(loadSettings());
     setEditing(false);
   };
@@ -264,40 +307,42 @@ export function PerformancePage() {
     : null;
 
   return (
-    <div className="app">
-      <header className="app__header">
-        <div className="app__brand">
-          <Mail className="ico-md" />
-          <span className="app__title">김반장 메일 템플릿 디자인</span>
+    <div className="perf">
+      <header className="perf-bar">
+        <div className="perf-bar__title">
+          <BarChart3 className="ico-md perf-bar__icon" />
+          <h2 className="text-card-title">{title}</h2>
+          {isCategory && <span className="text-meta perf-muted">기간 {periods.length}개</span>}
         </div>
-        <AppNav />
-        <div className="app__tools">
-          {ready && stamp && <span className="text-meta perf-stamp">BigQuery 갱신 {stamp}</span>}
-          {ready && (
-            <button
-              onClick={() => run('update')}
-              disabled={loading !== null}
-              title="시트 N열에 체크된 줄을 BigQuery 로 다시 셉니다. 1~2분 걸릴 수 있습니다."
-              className={`btn btn--primary btn--sm text-button-sm${loading === 'update' ? ' btn--loading' : ''}`}
-            >
-              <RefreshCw className={`ico-sm${loading === 'update' ? ' perf-spin' : ''}`} />
-              {loading === 'update' ? '세는 중…' : '지금 갱신'}
-            </button>
-          )}
-          {ready && (
-            <button
-              onClick={() => setEditing(v => !v)}
-              title="웹 앱 주소·키 설정"
-              aria-label="웹 앱 주소·키 설정"
-              className="icon-on--md app__icon-link perf-icon-btn"
-            >
-              <Settings />
-            </button>
-          )}
-        </div>
+        <span className="perf-spacer" />
+        {ready && stamp && <span className="text-meta perf-stamp">BigQuery 갱신 {stamp}</span>}
+        {ready && (
+          <button
+            onClick={() => run('update')}
+            disabled={loading !== null}
+            title="시트 N열에 체크된 줄을 BigQuery 로 다시 셉니다. 1~2분 걸릴 수 있습니다."
+            className={`btn btn--primary btn--sm text-button-sm${loading === 'update' ? ' btn--loading' : ''}`}
+          >
+            <RefreshCw className={`ico-sm${loading === 'update' ? ' perf-spin' : ''}`} />
+            {loading === 'update' ? '세는 중…' : '지금 갱신'}
+          </button>
+        )}
+        {ready && (
+          <button
+            onClick={() => setEditing(v => !v)}
+            title="웹 앱 주소·키 설정"
+            aria-label="웹 앱 주소·키 설정"
+            className="icon-on--md perf-icon-btn"
+          >
+            <Settings />
+          </button>
+        )}
+        <button onClick={onClose} title="미리보기로 돌아가기" aria-label="성과 닫기" className="icon-on--md perf-icon-btn">
+          <X />
+        </button>
       </header>
 
-      <main className="perf">
+      <div className="perf-body">
         {(!ready || editing) && (
           <section className="perf-panel perf-setup">
             {!ready && (
@@ -340,8 +385,21 @@ export function PerformancePage() {
 
         {ready && rows !== null && periods.length === 0 && (
           <div className="perf-panel empty-state">
-            <p className="empty-state__title text-body">시트에 기간이 적힌 줄이 없습니다</p>
-            <p className="empty-state__description text-body">4행부터 A열(시작일)을 채우면 여기에 나옵니다.</p>
+            <div className="empty-state__icon" aria-hidden><SearchX /></div>
+            <div className="empty-state__body">
+              <p className="empty-state__title text-body">
+                {isCategory
+                  ? `${scope.name} 성과가 시트에 없습니다`
+                  : /^\d{2}\.\d{2}\.\d{2}\s*~/.test(scope.title)
+                    ? `시트에 ${scope.title} 기간에 보낸 줄이 아직 없습니다`
+                    : '시트에서 이 메일을 보낸 기간을 찾지 못했습니다'}
+              </p>
+              <p className="empty-state__description text-body perf-muted">
+                {isCategory || scope.templates[0]?.category !== '콜드메일'
+                  ? '성과 시트는 콜드메일만 기록합니다.'
+                  : '시안 이름이 기간(26.06.23~26.12.31)이거나 문서의 campaign 이 시트 O열과 같아야 이어집니다.'}
+              </p>
+            </div>
           </div>
         )}
 
@@ -349,7 +407,7 @@ export function PerformancePage() {
           <>
             <section className="perf-section">
               <div className="perf-section__head">
-                <h2 className="text-page-title perf-period">{periodLabel(selected)}</h2>
+                <h3 className="text-page-title perf-period">{periodLabel(selected)}</h3>
                 {selected.campaign && <span className="badge badge--brand badge--md text-badge">{selected.campaign}</span>}
                 {!selected.end && <span className="badge badge--success badge--md text-badge">발송 중</span>}
               </div>
@@ -360,6 +418,7 @@ export function PerformancePage() {
                     v={v}
                     others={selected.variants.filter(o => o !== v)}
                     max={Math.max(0, ...selected.variants.map(x => x.sent ?? 0))}
+                    onOpen={onOpenTemplate}
                   />
                 ))}
               </div>
@@ -373,7 +432,7 @@ export function PerformancePage() {
             )}
 
             <section className="perf-section">
-              <h2 className="text-card-title perf-section__title">전체 기간</h2>
+              <h3 className="text-card-title perf-section__title">{isCategory ? '전체 기간' : '보낸 기간'}</h3>
               <div className="perf-panel perf-table-wrap">
                 <table className="perf-table">
                   <thead>
@@ -389,7 +448,7 @@ export function PerformancePage() {
                       <tr
                         key={v.row}
                         className={`text-table-cell-sm${p === selected ? ' perf-row--on' : ''}${i === 0 ? ' perf-row--first' : ''}`}
-                        onClick={() => { setSelectedId(p.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                        onClick={() => setSelectedId(p.id)}
                       >
                         {i === 0 && <td rowSpan={p.variants.length} className="perf-cell-period">{periodLabel(p)}</td>}
                         {i === 0 && <td rowSpan={p.variants.length}>{p.campaign || '–'}</td>}
@@ -407,7 +466,7 @@ export function PerformancePage() {
                         <td className="num">{pct(rate(v.formEnds, v.opened), 2)}</td>
                         <td onClick={e => e.stopPropagation()}>
                           {v.template
-                            ? <Link to={`/?t=${v.template.key}`} className="perf-link">{v.template.key}</Link>
+                            ? <button onClick={() => onOpenTemplate(v.template!.key)} className="perf-link" title="미리보기">{v.template.key}</button>
                             : <span className="perf-muted">–</span>}
                         </td>
                       </tr>
@@ -421,7 +480,7 @@ export function PerformancePage() {
             </section>
           </>
         )}
-      </main>
+      </div>
     </div>
   );
 }

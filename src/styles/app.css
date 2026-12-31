@@ -345,6 +345,9 @@ body {
   opacity: 0;
   transition: opacity var(--duration-base) var(--easing-base);
 }
+.rail__item:hover .rail__actions,
+.rail__item--on .rail__actions,
+.rail__actions:focus-within,
 .rail__item:hover .rail__source,
 .rail__variants:hover .rail__source,
 .rail__source:focus-visible { opacity: 1; }
@@ -530,28 +533,30 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
   padding: var(--space-inset-xl) !important;
 }
 
-/* ── 화면 전환(머리말 가운데) ────────────────
-   Segment 의 모양을 빌린 링크. 미끄러지는 배경 대신 고른 칸에 직접 면을 깐다
-   — 주소가 바뀌면 화면 전체가 바뀌므로 움직임을 보여 줄 틈이 없다. */
-.app__header { position: relative; }
-.app__nav { position: absolute; left: 50%; transform: translateX(-50%); }
-.app__nav-item { text-decoration: none; }
-.app__nav-item--on {
-  border-radius: var(--radius-xs);
-  background: var(--color-surface-base);
-  box-shadow: var(--shadow-sm), inset 0 0 0 var(--stroke-sm) var(--color-border-brand-subtle);
-}
+/* ══ 콜드메일 성과 — 미리보기 자리에 열린다 ═══════ */
+.app__tools[hidden] { display: none; }
 
-/* ══ 콜드메일 성과 (/performance) ═════════════ */
-.perf {
-  flex: 1;
-  overflow-y: auto;
-  padding: var(--space-generic-xl) var(--space-generic-xl) var(--space-generic-2xl);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-generic-xl);
+.stage--perf { padding: 0; align-items: stretch; gap: 0; }
+.perf { display: flex; flex-direction: column; min-height: 100%; }
+
+/* 패널 머리 — 스크롤해도 무엇의 성과인지와 갱신 버튼이 남는다 */
+.perf-bar {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: center; gap: var(--space-gap-sm);
+  padding: var(--space-inset-xl) var(--space-generic-xl);
+  background: var(--color-surface-base);
+  border-bottom: var(--stroke-sm) var(--stroke-solid) var(--color-border-subtle);
 }
-.perf > * { width: 100%; max-width: 1200px; margin-inline: auto; }
+.perf-bar__title { display: flex; align-items: center; gap: var(--space-gap-sm); min-width: 0; }
+.perf-bar__title h2 { color: var(--color-text-display); white-space: nowrap; }
+.perf-bar__icon { color: var(--color-text-brand-vivid); flex-shrink: 0; }
+
+.perf-body {
+  display: flex; flex-direction: column;
+  gap: var(--space-generic-xl);
+  padding: var(--space-generic-xl) var(--space-generic-xl) var(--space-generic-2xl);
+}
+.perf-body > * { width: 100%; max-width: 1200px; margin-inline: auto; }
 
 .perf-muted  { color: var(--color-text-subtle); }
 .perf-helper { color: var(--color-text-subtle); }
@@ -582,7 +587,7 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
 .perf-log { margin-top: var(--space-stack-xs); display: grid; gap: var(--space-stack-xs); line-height: 1.5; }
 
 /* ── 설정 ── */
-.perf-setup { max-width: 560px; padding: var(--space-inset-3xl); }
+.perf-body > .perf-setup { max-width: 560px; padding: var(--space-inset-3xl); }
 .perf-setup__intro {
   display: flex; flex-direction: column; align-items: center; text-align: center;
   gap: var(--space-stack-md);
@@ -716,6 +721,50 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
 .perf-row--on td { background: var(--color-surface-brand-subtle); }
 .perf-cell-period { font-variant-numeric: tabular-nums; vertical-align: top; }
 .perf-subject-col { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-.perf-link { color: var(--color-text-brand); font-weight: var(--font-weight-heading); text-decoration: none; }
+.perf-link {
+  border: 0; padding: 0; background: none; cursor: pointer;
+  color: var(--color-text-brand); font-weight: var(--font-weight-heading);
+}
 .perf-link:hover { text-decoration: underline; }
 .perf-foot { margin-top: calc(-1 * var(--space-stack-sm)); }
+
+
+/* ── 목록의 성과 보기 ────────────────────────
+   항목 줄: 원본 링크와 함께 오른쪽에 겹쳐 두고, 올리거나 고른 줄에서만 보인다.
+   구역 표지(콜드메일·발신템플릿): 분류 전체 성과. 표지는 늘 보이므로 아이콘도 늘 둔다. */
+.rail__actions {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap-2xs);
+  padding-inline: var(--space-inset-md);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--row-bg);
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--easing-base);
+}
+.rail__act {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px;
+  border: 0; border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-brand);
+  cursor: pointer;
+}
+.rail__act:hover { background: var(--color-action-neutral-faint); }
+.rail__act--on { background: var(--color-surface-brand-tint); }
+
+.rail__section { display: flex; align-items: center; justify-content: space-between; }
+.rail__section-perf {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px;
+  margin-block: calc(-1 * var(--space-4));
+  border: 0; border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-subtle);
+  cursor: pointer;
+}
+.rail__section-perf:hover { background: var(--color-action-neutral-faint); color: var(--color-text-brand); }
+.rail__section-perf--on { background: var(--color-surface-brand-tint); color: var(--color-text-brand); }
