@@ -1,10 +1,23 @@
 import {
-  Trophy, Eye, Pencil, AlertTriangle, ChevronRight,
+  Eye, Pencil, AlertTriangle, ChevronRight,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
 import { rate, pct, int, periodLabel, type Period, type Variant } from '../data/performance';
+
+/** 트로피 — 면(채운) 모양. 잔·받침은 채우고 손잡이만 선으로 */
+function TrophyFill({ className, ...rest }: { className?: string; 'aria-label'?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} role="img" {...rest}>
+      <path fill="currentColor" d="M6.5 2.5h11v6.5a5.5 5.5 0 0 1-11 0z" />
+      <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+        d="M6.5 4.5H5a2 2 0 0 0-2 2v.5a4 4 0 0 0 4 4M17.5 4.5H19a2 2 0 0 1 2 2v.5a4 4 0 0 1-4 4" />
+      <path fill="currentColor" d="M10.75 14h2.5v3.5h-2.5z" />
+      <path fill="currentColor" d="M7.5 19.5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v2h-9z" />
+    </svg>
+  );
+}
 
 /** A·B 시리즈 색. dataviz 검증기 통과(ΔE 32, B 는 흰 바탕 대비 낮아 표·라벨을 함께 둔다). */
 const SERIES = { A: 'var(--color-blue-500)', B: 'var(--color-orange-500)' } as const;
@@ -84,14 +97,14 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
 
       <div className="perf-kpis">
         <div className="perf-kpi">
-          <span className="text-meta perf-kpi__label">오픈률 {winOpen && <Trophy className="ico-badge perf-win" aria-label="더 높음" />}</span>
+          <span className="text-meta perf-kpi__label">오픈률 {winOpen && <TrophyFill className="ico-badge perf-win" aria-label="더 높음" />}</span>
           <span className="perf-kpi__value">{pct(open)}</span>
           {/* 미터 — 꽉 찬 길이가 전송 전체, 채운 길이가 오픈 */}
           <Meter ratio={open} color={seriesColor(v.variant)} label={`전송 대비 오픈 ${pct(open)}`} />
           {open !== null && <span className="text-helper perf-helper">전송 {int(v.sent)} 중 {int(v.opened)}</span>}
         </div>
         <div className="perf-kpi">
-          <span className="text-meta perf-kpi__label">전환율 {winConv && <Trophy className="ico-badge perf-win" aria-label="더 높음" />}</span>
+          <span className="text-meta perf-kpi__label">전환율 {winConv && <TrophyFill className="ico-badge perf-win" aria-label="더 높음" />}</span>
           <span className="perf-kpi__value">{pct(conv, 2)}</span>
           {/* 1% 안팎이라 막대로는 보이지 않는다 — 사람 수로 풀어 쓴다 */}
           {conv !== null && <span className="text-helper perf-helper">오픈 1,000명 중 {perMille(conv)}명 신청 완료</span>}
@@ -178,7 +191,7 @@ export function CompareCards({ periods, showGroup, onOpen }: {
   const tot = counted.reduce((a, v) => ({
     sent: a.sent + (v.sent ?? 0), opened: a.opened + (v.opened ?? 0), formEnds: a.formEnds + (v.formEnds ?? 0),
   }), { sent: 0, opened: 0, formEnds: 0 });
-  const win = (on: boolean) => on && <Trophy className="ico-badge perf-win" aria-label="가장 높음" />;
+  const win = (on: boolean) => on && <TrophyFill className="ico-badge perf-win" aria-label="가장 높음" />;
 
   return (
     <div className="perf-cmp">
