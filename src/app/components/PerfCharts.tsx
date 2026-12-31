@@ -1,5 +1,5 @@
 import {
-  Trophy, Eye, Pencil, AlertTriangle,
+  Trophy, Eye, Pencil, AlertTriangle, ChevronRight,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -13,10 +13,9 @@ export const seriesColor = (v: string) => (v === 'B' ? SERIES.B : SERIES.A);
 /* ══════════════════════════════════════════
    A/B 카드 — 선택한 기간
 ══════════════════════════════════════════ */
-type StepKey = 'sent' | 'opened' | 'visits' | 'formStarts' | 'formEnds';
+// 전송·오픈은 위 오픈률 칸(전송 N 중 M)이 말하므로 퍼널은 사이트 유입부터
+type StepKey = 'visits' | 'formStarts' | 'formEnds';
 const STEPS: { key: StepKey; label: string }[] = [
-  { key: 'sent', label: '전송' },
-  { key: 'opened', label: '오픈' },
   { key: 'visits', label: '사이트 유입' },
   { key: 'formStarts', label: '신청 유입' },
   { key: 'formEnds', label: '신청 완료' },
@@ -27,7 +26,8 @@ export function Funnel({ v, max }: { v: Variant; max: number }) {
     <ol className="perf-funnel">
       {STEPS.map((s, i) => {
         const n = v[s.key];
-        const prev = i > 0 ? v[STEPS[i - 1].key] : null;
+        // 사이트 유입의 비율은 오픈한 사람 가운데 몫
+        const prev = i > 0 ? v[STEPS[i - 1].key] : v.opened;
         const w = n === null || max === 0 ? 0 : Math.max(n / max, n > 0 ? 0.01 : 0);
         return (
           <li key={s.key} className="perf-funnel__item">
@@ -37,7 +37,7 @@ export function Funnel({ v, max }: { v: Variant; max: number }) {
                 <span className="perf-funnel__bar" style={{ width: `${w * 100}%`, background: seriesColor(v.variant) }} />
               </span>
               <span className="perf-funnel__num text-table-cell-md">{int(n)}</span>
-              <span className="perf-funnel__rate text-meta">{i > 0 ? pct(rate(n, prev)) : ''}</span>
+              <span className="perf-funnel__rate text-meta">{pct(rate(n, prev))}</span>
             </div>
             {s.key === 'visits' && v.buttons.length > 0 && <Buttons v={v} />}
           </li>
@@ -86,10 +86,15 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
         <div className="perf-kpi">
           <span className="text-meta perf-kpi__label">오픈률 {winOpen && <Trophy className="ico-badge perf-win" aria-label="더 높음" />}</span>
           <span className="perf-kpi__value">{pct(open)}</span>
+          {/* 미터 — 꽉 찬 길이가 전송 전체, 채운 길이가 오픈 */}
+          <Meter ratio={open} color={seriesColor(v.variant)} label={`전송 대비 오픈 ${pct(open)}`} />
+          {open !== null && <span className="text-helper perf-helper">전송 {int(v.sent)} 중 {int(v.opened)}</span>}
         </div>
         <div className="perf-kpi">
           <span className="text-meta perf-kpi__label">전환율 {winConv && <Trophy className="ico-badge perf-win" aria-label="더 높음" />}</span>
           <span className="perf-kpi__value">{pct(conv, 2)}</span>
+          {/* 1% 안팎이라 막대로는 보이지 않는다 — 사람 수로 풀어 쓴다 */}
+          {conv !== null && <span className="text-helper perf-helper">오픈 1,000명 중 {perMille(conv)}명 신청 완료</span>}
         </div>
       </div>
 
@@ -103,6 +108,23 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
       )}
 
     </article>
+  );
+}
+
+/* ══════════════════════════════════════════
+   미터 — 비율 하나를 전체 길이에 견준다
+══════════════════════════════════════════ */
+const perMille = (r: number) => (r * 1000).toLocaleString('ko-KR', { maximumFractionDigits: 1 });
+
+function Meter({ ratio, color, label, size = 'md' }: {
+  ratio: number | null; color: string; label: string; size?: 'sm' | 'md';
+}) {
+  if (ratio === null) return null;
+  const w = Math.min(Math.max(ratio, 0), 1);
+  return (
+    <span className={`perf-meter perf-meter--${size}`} role="img" aria-label={label} title={label}>
+      <span className="perf-meter__fill" style={{ width: `${w * 100}%`, minWidth: w > 0 ? 3 : 0, background: color }} />
+    </span>
   );
 }
 
@@ -130,90 +152,107 @@ function Buttons({ v }: { v: Variant }) {
 }
 
 /* ══════════════════════════════════════════
-   소분류 비교 — 메일(기간 × 시안)마다 전송·오픈·오픈률·전환율
+   메일 비교 — 분류·소분류. 기간마다 카드 하나, 오래된 기간부터
 ══════════════════════════════════════════ */
-export function CompareTable({ periods, showGroup, onOpen }: {
+export function CompareCards({ periods, showGroup, onOpen }: {
+  /** 오래된 기간부터 놓는다 */
   periods: Period[];
   /** 분류 전체에서는 소분류(안면인식서비스·퇴직공제 …)도 보여 준다 */
   showGroup?: boolean;
-  /** 줄을 누르면 — 그 메일의 상세 성과로 */
+  /** 시안을 누르면 — 그 메일의 상세 성과로 */
   onOpen: (key: string) => void;
 }) {
   const all = periods.flatMap(p => p.variants);
-  // 각 열에서 가장 높은 메일에 트로피 — 전송·오픈이 없는 줄은 비교에서 뺀다
-  const top = (f: (v: Variant) => number | null) => {
-    const xs = all.map(f).filter((x): x is number => x !== null);
-    return xs.length > 1 ? Math.max(...xs) : null;
-  };
   const openRate = (v: Variant) => rate(v.opened, v.sent);
   const convRate = (v: Variant) => rate(v.formEnds, v.opened);
-  const bestOpen = top(openRate);
-  const bestConv = top(convRate);
-  const sum = (f: (v: Variant) => number | null) => {
-    const xs = all.map(f).filter((x): x is number => x !== null);
-    return xs.length ? xs.reduce((a, b) => a + b, 0) : null;
-  };
-  // 합계는 전송·오픈이 적힌 메일만 — 비율의 분자·분모가 같은 메일에서 오게
+  const nums = (f: (v: Variant) => number | null) => all.map(f).filter((x): x is number => x !== null);
+  // 가장 높은 오픈률·전환율에 트로피 — 견줄 메일이 둘 이상일 때만
+  const best = (f: (v: Variant) => number | null) => { const xs = nums(f); return xs.length > 1 ? Math.max(...xs) : null; };
+  const bestOpen = best(openRate);
+  const bestConv = best(convRate);
+  // 전환율 막대는 가장 높은 메일을 꽉 찬 길이로 — 1% 안팎이라 전체 대비로는 보이지 않는다
+  const maxConv = Math.max(0, ...nums(convRate));
+
+  // 합계 — 전송·오픈이 적힌 메일만(비율의 분자·분모가 같은 메일에서 오게)
   const counted = all.filter(v => v.sent !== null && v.opened !== null);
-  const tot = {
-    sent: sum(v => v.sent), opened: sum(v => v.opened),
-    formEnds: counted.length ? counted.reduce((a, v) => a + (v.formEnds ?? 0), 0) : null,
-    openedCounted: counted.length ? counted.reduce((a, v) => a + (v.opened ?? 0), 0) : null,
-  };
+  const tot = counted.reduce((a, v) => ({
+    sent: a.sent + (v.sent ?? 0), opened: a.opened + (v.opened ?? 0), formEnds: a.formEnds + (v.formEnds ?? 0),
+  }), { sent: 0, opened: 0, formEnds: 0 });
   const win = (on: boolean) => on && <Trophy className="ico-badge perf-win" aria-label="가장 높음" />;
 
   return (
-    <div className="perf-table-wrap">
-      <table className="perf-table text-table-cell-md">
-        <thead>
-          <tr>
-            <th>기간</th>
-            {showGroup && <th>메일</th>}
-            <th>시안</th>
-            <th>제목</th>
-            <th className="num">전송</th>
-            <th className="num">오픈</th>
-            <th className="num">오픈률</th>
-            <th className="num">전환율</th>
-          </tr>
-        </thead>
-        <tbody>
-          {periods.map(p => p.variants.map((v, i) => {
-            const o = openRate(v);
-            const c = convRate(v);
-            return (
-              <tr key={v.id} className={i === 0 ? 'perf-row--first' : undefined}
-                onClick={() => v.template && onOpen(v.template.key)}
-                title={v.template ? `${v.template.key} 상세 성과 보기` : undefined}>
-                {i === 0 && <td className="perf-cell-period" rowSpan={p.variants.length}>{periodLabel(p)}</td>}
-                {showGroup && i === 0 && (
-                  <td className="perf-cell-period" rowSpan={p.variants.length}>{v.template?.group ?? '–'}</td>
-                )}
-                <td>
-                  <span className="perf-cell-variant">
-                    <span className="perf-card__chip" style={{ background: seriesColor(v.variant) }} aria-hidden />
-                    {v.variant}
+    <div className="perf-cmp">
+      {counted.length > 0 && (
+        <div className="perf-kpis perf-kpis--4" aria-label="합계">
+          <div className="perf-kpi"><span className="text-meta perf-kpi__label">전송 합계</span><span className="perf-kpi__value">{int(tot.sent)}</span></div>
+          <div className="perf-kpi"><span className="text-meta perf-kpi__label">오픈 합계</span><span className="perf-kpi__value">{int(tot.opened)}</span></div>
+          <div className="perf-kpi">
+            <span className="text-meta perf-kpi__label">전체 오픈률</span>
+            <span className="perf-kpi__value">{pct(rate(tot.opened, tot.sent))}</span>
+            <Meter ratio={rate(tot.opened, tot.sent)} color="var(--color-text-brand)" label={`전체 오픈률 ${pct(rate(tot.opened, tot.sent))}`} />
+          </div>
+          <div className="perf-kpi">
+            <span className="text-meta perf-kpi__label">전체 전환율</span>
+            <span className="perf-kpi__value">{pct(rate(tot.formEnds, tot.opened), 2)}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="perf-cmp__list">
+        {periods.map(p => (
+          <article key={p.id} className="perf-cmp__card">
+            <header className="perf-cmp__head">
+              <h3 className="text-card-title perf-cmp__period">{periodLabel(p)}</h3>
+              {showGroup && p.variants[0]?.template?.group && (
+                <span className="badge badge--neutral badge--md text-badge">{p.variants[0].template.group}</span>
+              )}
+              {!p.end && <span className="badge badge--success badge--md text-badge">발송 중</span>}
+            </header>
+            {p.variants.map(v => {
+              const o = openRate(v);
+              const c = convRate(v);
+              return (
+                <button key={v.id} type="button" className="perf-cmp__row"
+                  onClick={() => v.template && onOpen(v.template.key)}
+                  title={v.template ? `${v.template.key} 상세 성과 보기` : undefined}>
+                  <span className="perf-cmp__title">
+                    <span className="perf-cmp__variant" aria-label={`시안 ${v.variant}`}>
+                      <span className="perf-card__chip" style={{ background: seriesColor(v.variant) }} aria-hidden />
+                      {v.variant}
+                    </span>
+                    <span className="perf-cmp__subject text-body">{v.subject || '–'}</span>
                   </span>
-                </td>
-                <td className="perf-cell-subject" title={v.subject}>{v.subject}</td>
-                <td className="num">{int(v.sent)}</td>
-                <td className="num">{int(v.opened)}</td>
-                <td className="num"><span className="perf-cell-rate">{win(o !== null && o === bestOpen)}{pct(o)}</span></td>
-                <td className="num"><span className="perf-cell-rate">{win(c !== null && c === bestConv)}{pct(c, 2)}</span></td>
-              </tr>
-            );
-          }))}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={showGroup ? 4 : 3}>합계</td>
-            <td className="num">{int(tot.sent)}</td>
-            <td className="num">{int(tot.opened)}</td>
-            <td className="num">{pct(rate(tot.opened, tot.sent))}</td>
-            <td className="num">{pct(rate(tot.formEnds, tot.openedCounted), 2)}</td>
-          </tr>
-        </tfoot>
-      </table>
+                  <ChevronRight className="ico-sm perf-cmp__go" aria-hidden />
+                  <span className="perf-cmp__stats">
+                    <span className="perf-cmp__stat">
+                      <span className="text-meta perf-kpi__label">전송</span>
+                      <span className="perf-cmp__num">{int(v.sent)}</span>
+                    </span>
+                    <span className="perf-cmp__stat">
+                      <span className="text-meta perf-kpi__label">오픈</span>
+                      <span className="perf-cmp__num">{int(v.opened)}</span>
+                    </span>
+                    <span className="perf-cmp__stat">
+                      <span className="text-meta perf-kpi__label">오픈률 {win(o !== null && o === bestOpen)}</span>
+                      <span className="perf-cmp__num">{pct(o)}</span>
+                      <Meter size="sm" ratio={o} color={seriesColor(v.variant)} label={`전송 대비 오픈 ${pct(o)}`} />
+                    </span>
+                    <span className="perf-cmp__stat">
+                      <span className="text-meta perf-kpi__label">전환율 {win(c !== null && c === bestConv)}</span>
+                      <span className="perf-cmp__num">{pct(c, 2)}</span>
+                      <Meter size="sm" ratio={c === null || !maxConv ? null : c / maxConv} color={seriesColor(v.variant)}
+                        label={`전환율 ${pct(c, 2)}`} />
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </article>
+        ))}
+      </div>
+      <p className="text-helper perf-helper">
+        오픈률 막대는 전송 전체를 꽉 찬 길이로, 전환율 막대는 가장 높은 메일을 꽉 찬 길이로 둡니다. 시안을 누르면 상세 성과로 갑니다.
+      </p>
     </div>
   );
 }

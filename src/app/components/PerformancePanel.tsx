@@ -11,7 +11,7 @@ import {
 } from '../data/ga4';
 import { loadTemplateStats, type SendRow } from '../data/sends';
 import { toPeriods, rate, pct, int, periodLabel, COLD_SPECS, type Period } from '../data/performance';
-import { VariantCard, Trend, CompareTable } from './PerfCharts';
+import { VariantCard, Trend, CompareCards } from './PerfCharts';
 
 const SETUP_DOC = 'docs/performance-setup.md';
 
@@ -273,7 +273,7 @@ export function PerformancePanel({ scope, onOpenTemplate, onOpenDetail, onClose 
         {ready && listView && periods.length > 0 && (
           <>
             <section className="perf-section">
-              <CompareTable periods={periods} showGroup={isCategory} onOpen={onOpenDetail} />
+              <CompareCards periods={[...periods].reverse()} showGroup={isCategory} onOpen={onOpenDetail} />
             </section>
             {periods.length > 1 && (
               <section className="perf-section perf-trends">
@@ -309,7 +309,7 @@ export function PerformancePanel({ scope, onOpenTemplate, onOpenDetail, onClose 
                     key={v.id}
                     v={v}
                     others={selected.variants.filter(o => o !== v)}
-                    max={Math.max(0, ...selected.variants.map(x => x.sent ?? 0))}
+                    max={Math.max(0, ...selected.variants.map(x => x.visits ?? 0))}
                     onOpen={onOpenTemplate}
                   />
                 ))}

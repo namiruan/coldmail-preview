@@ -602,11 +602,9 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                           />
                         </span>
                         <span className="rail__group-name">{g.name}</span>
-                        <span className="rail__group-count badge badge--brand badge--pill badge--line">
-                          {g.entries.length}
-                        </span>
                       </button>
-                      {/* 소분류 성과 — 그 묶음의 메일끼리 전송·오픈·오픈률·전환율을 비교한다 */}
+                      {/* 소분류 성과 — 그 묶음의 메일끼리 전송·오픈·오픈률·전환율을 비교한다.
+                          개수 뱃지는 모든 소분류에서 같은 오른쪽 끝에 서도록 아이콘 뒤에 둔다 */}
                       {g.entries.some(e => e.variants.some(hasPerformance)) && (
                         <button
                           onClick={() => setPerf({ kind: 'group', name: g.name })}
@@ -618,6 +616,9 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                           <BarChart3 className="ico-sm" />
                         </button>
                       )}
+                      <span className="rail__group-count badge badge--brand badge--pill badge--line">
+                        {g.entries.length}
+                      </span>
                       </div>
 
                       {!isCollapsed && g.entries.map(entry => {
