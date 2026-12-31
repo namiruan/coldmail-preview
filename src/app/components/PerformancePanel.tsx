@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  RefreshCw, Settings, AlertTriangle, BarChart3, ExternalLink, X, SearchX, LogIn, Pencil,
+  RefreshCw, Settings, AlertTriangle, BarChart3, ExternalLink, X, SearchX, LogIn,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { blobUrl, editUrl, DOC_PATH } from '../data/repo';
+import { blobUrl } from '../data/repo';
 import type { EmailTemplate } from '../data/defaultTemplates';
 import {
   loadConfig, saveConfig, configReady, validClientId, validPropertyId, hasToken, signIn, signOut, GaError,
@@ -190,10 +190,6 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
             <RefreshCw className={`ico-sm${busy ? ' perf-spin' : ''}`} />{busy ? '세는 중…' : '새로고침'}
           </button>
         )}
-        <a href={`${editUrl(DOC_PATH)}`} target="_blank" rel="noopener noreferrer"
-          title="templates/README.md 의 「전송·오픈」 표를 GitHub 에서 고칩니다" className="btn btn--secondary btn--sm text-button-sm">
-          <Pencil className="ico-sm" />전송·오픈 고치기
-        </a>
         {status !== 'setup' && (
           <button onClick={() => setEditing(v => !v)} title="GA4 연결 설정" aria-label="GA4 연결 설정"
             className="icon-on--md perf-icon-btn">
