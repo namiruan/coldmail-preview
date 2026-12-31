@@ -726,7 +726,6 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
   color: var(--color-text-brand); font-weight: var(--font-weight-heading);
 }
 .perf-link:hover { text-decoration: underline; }
-.perf-foot { margin-top: calc(-1 * var(--space-stack-sm)); }
 
 
 /* ── 목록의 성과 보기 ────────────────────────

@@ -303,10 +303,6 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
               </section>
             )}
 
-            <p className="text-helper perf-helper perf-foot">
-              <b>전송·오픈</b>만 저장소 문서(templates/README.md 「전송·오픈」 표)에 직접 적습니다. 커밋하면 1~2분 뒤 반영됩니다.
-              기간·시안·캠페인은 시안 목록에서, 유입·신청은 GA4 에서 자동으로 가져옵니다. 전환율은 신청 완료 ÷ 오픈입니다.
-            </p>
           </>
         )}
       </div>
