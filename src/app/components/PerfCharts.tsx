@@ -79,7 +79,6 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
     return others.every(o => { const x = f(o); return x !== null && mine > x; });
   };
   const winOpen = best(x => rate(x.opened, x.sent));
-  const maxConv = Math.max(0, ...[v, ...others].map(x => rate(x.formEnds, x.opened) ?? 0));
   const winConv = best(x => rate(x.formEnds, x.opened));
 
   return (
@@ -113,9 +112,8 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
         <div className="perf-kpi">
           <span className="text-meta perf-kpi__label">전환율 {winConv && <TrophyFill className="ico-badge perf-win" aria-label="더 높음" />}</span>
           <span className="perf-kpi__value">{pct(conv, 2)}</span>
-          {/* 1% 안팎이라 오픈 전체 대비로는 보이지 않는다 — 같은 기간 A·B 가운데 높은 쪽을 꽉 찬 길이로 */}
-          <Meter ratio={conv === null || !maxConv ? null : conv / maxConv} color={barColor(v.variant, winConv)}
-            label={`전환율 ${pct(conv, 2)}`} />
+          {/* 오픈률과 같은 기준 — 꽉 찬 길이가 오픈 전체, 채운 길이가 신청 완료 */}
+          <Meter ratio={conv} color={barColor(v.variant, winConv)} label={`오픈 대비 신청 완료 ${pct(conv, 2)}`} />
           {conv !== null && <span className="text-helper perf-helper">오픈 {int(v.opened)} 중 {int(v.formEnds)}</span>}
         </div>
       </div>
@@ -186,13 +184,11 @@ export function CompareCards({ periods, showGroup, onOpen }: {
   const all = periods.flatMap(p => p.variants);
   const openRate = (v: Variant) => rate(v.opened, v.sent);
   const convRate = (v: Variant) => rate(v.formEnds, v.opened);
-  const nums = (f: (v: Variant) => number | null) => all.map(f).filter((x): x is number => x !== null);
-  // 가장 높은 오픈률·전환율에 트로피 — 견줄 메일이 둘 이상일 때만
-  const best = (f: (v: Variant) => number | null) => { const xs = nums(f); return xs.length > 1 ? Math.max(...xs) : null; };
-  const bestOpen = best(openRate);
-  const bestConv = best(convRate);
-  // 전환율 막대는 가장 높은 메일을 꽉 찬 길이로 — 1% 안팎이라 전체 대비로는 보이지 않는다
-  const maxConv = Math.max(0, ...nums(convRate));
+  // 트로피는 기간마다 A·B 끼리 — 상세 화면과 같은 기준. 견줄 시안이 둘 이상이고 값이 갈릴 때만
+  const best = (vs: Variant[], f: (v: Variant) => number | null) => {
+    const xs = vs.map(f).filter((x): x is number => x !== null);
+    return xs.length > 1 && new Set(xs).size > 1 ? Math.max(...xs) : null;
+  };
 
   // 합계 — 전송·오픈이 적힌 메일만(비율의 분자·분모가 같은 메일에서 오게)
   const counted = all.filter(v => v.sent !== null && v.opened !== null);
@@ -220,7 +216,10 @@ export function CompareCards({ periods, showGroup, onOpen }: {
       )}
 
       <div className="perf-cmp__list">
-        {periods.map(p => (
+        {periods.map(p => {
+          const bestOpen = best(p.variants, openRate);
+          const bestConv = best(p.variants, convRate);
+          return (
           <article key={p.id} className="perf-cmp__card">
             <header className="perf-cmp__head">
               <h3 className="text-card-title perf-cmp__period">{periodLabel(p)}</h3>
@@ -261,18 +260,19 @@ export function CompareCards({ periods, showGroup, onOpen }: {
                     <span className="perf-cmp__stat">
                       <span className="text-meta perf-kpi__label">전환율 {win(c !== null && c === bestConv)}</span>
                       <span className="perf-cmp__num">{pct(c, 2)}</span>
-                      <Meter size="sm" ratio={c === null || !maxConv ? null : c / maxConv} color={barColor(v.variant, c !== null && c === bestConv)}
-                        label={`전환율 ${pct(c, 2)}`} />
+                      <Meter size="sm" ratio={c} color={barColor(v.variant, c !== null && c === bestConv)}
+                        label={`오픈 대비 신청 완료 ${pct(c, 2)}`} />
                     </span>
                   </span>
                 </button>
               );
             })}
           </article>
-        ))}
+          );
+        })}
       </div>
       <p className="text-helper perf-helper">
-        오픈률 막대는 전송 전체를 꽉 찬 길이로, 전환율 막대는 가장 높은 메일을 꽉 찬 길이로 둡니다. 시안을 누르면 상세 성과로 갑니다.
+        오픈률 막대는 전송 전체를, 전환율 막대는 오픈 전체를 꽉 찬 길이로 둡니다. 시안을 누르면 상세 성과로 갑니다.
       </p>
     </div>
   );
