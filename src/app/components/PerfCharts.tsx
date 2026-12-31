@@ -90,7 +90,6 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
         <div className="perf-kpi">
           <span className="text-meta perf-kpi__label">전환율 {winConv && <Trophy className="ico-badge perf-win" aria-label="더 높음" />}</span>
           <span className="perf-kpi__value">{pct(conv, 2)}</span>
-          <span className="text-helper perf-helper">신청 완료 ÷ 오픈</span>
         </div>
       </div>
 
@@ -112,31 +111,20 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
 ══════════════════════════════════════════ */
 
 function Buttons({ v }: { v: Variant }) {
-  const buttons = v.buttons.filter(b => b.matched);
-  const others = v.buttons.filter(b => !b.matched);
-  const row = (b: Variant['buttons'][number], muted: boolean) => (
-    <li key={`${b.campaign}|${b.path}|${b.label}`} className={`perf-funnel__sub${muted ? ' perf-funnel__sub--muted' : ''}`}
-      title={b.matched
-        ? `${b.path} · utm_campaign=${b.campaign || '없음'}`
-        : `utm_campaign=${b.campaign || '없음'} 링크는 이 메일에 여럿이라, 도착 페이지(${[...new Set(b.pages)].join(', ')})로 버튼을 가르지 못했습니다.`}>
-      <span className="perf-funnel__sublabel text-meta">{b.label}</span>
-      {b.visits === null
-        ? <span className="perf-funnel__na text-meta">측정 안 됨</span>
-        : <>
-            <span className="perf-funnel__num text-table-cell-md">{int(b.visits)}</span>
-            <span className="perf-funnel__rate text-meta">{pct(rate(b.visits, v.visits))}</span>
-          </>}
-    </li>
-  );
   return (
     <ul className="perf-funnel__subs" aria-label={`시안 ${v.variant} 버튼별 사이트 유입`}>
-      {buttons.map(b => row(b, false))}
-      {others.length > 0 && (
-        <>
-          <li className="perf-funnel__subhead text-helper">어느 버튼인지 가를 수 없는 유입</li>
-          {others.map(b => row(b, true))}
-        </>
-      )}
+      {v.buttons.map(b => (
+        <li key={`${b.campaign}|${b.path}|${b.label}`} className="perf-funnel__sub"
+          title={`${b.path} · utm_campaign=${b.campaign || '없음'}`}>
+          <span className="perf-funnel__sublabel text-meta">{b.label}</span>
+          {b.visits === null
+            ? <span className="perf-funnel__na text-meta">측정 안 됨</span>
+            : <>
+                <span className="perf-funnel__num text-table-cell-md">{int(b.visits)}</span>
+                <span className="perf-funnel__rate text-meta">{pct(rate(b.visits, v.visits))}</span>
+              </>}
+        </li>
+      ))}
     </ul>
   );
 }

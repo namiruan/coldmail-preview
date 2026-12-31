@@ -47,10 +47,6 @@ export interface ButtonStat {
   path: string;
   /** null 이면 GA4 가 없는 사이트로 가는 버튼이라 셀 수 없다 */
   visits: number | null;
-  /** false 면 어느 버튼인지 가를 수 없는 유입(같은 캠페인 버튼이 여럿이고 페이지도 맞지 않음) */
-  matched: boolean;
-  /** matched 가 false 일 때 GA4 가 기록한 페이지 값들 — 왜 못 갈랐는지 보여 준다 */
-  pages?: string[];
 }
 
 /** 시안 하나의 숫자 */
@@ -119,7 +115,7 @@ const normPath = (p: string = '') => (p.replace(/[?#].*$/, '').replace(/\/+$/, '
  * GA4 의 캠페인 × session_start 페이지 줄을 메일 버튼에 잇는다.
  *   1. 캠페인과 페이지가 같은 버튼
  *   2. 페이지가 맞지 않으면(다른 주소로 넘겨짐·기록 없음 등) 그 캠페인을 쓰는 버튼이 하나뿐일 때 그 버튼
- *   3. 그래도 못 가르면 캠페인별 「버튼 구분 안 됨」
+ *   3. 그래도 못 가르면 버튼별 줄에서 뺀다(같은 캠페인 버튼이 여럿이고 페이지도 맞지 않는 유입)
  * 같은 캠페인·같은 페이지로 가는 버튼이 둘 이상이면 GA4 로는 가를 수 없어 한 줄로 묶는다.
  */
 function matchButtons(buttons: MailButton[], rows: { dims: string[]; values: number[] }[]): ButtonStat[] {
@@ -128,33 +124,26 @@ function matchButtons(buttons: MailButton[], rows: { dims: string[]; values: num
   const unmeasured: ButtonStat[] = [];
   for (const b of buttons) {
     if (!measurable(b)) {
-      unmeasured.push({ label: b.label, campaign: b.campaign, path: b.path, visits: null, matched: true });
+      unmeasured.push({ label: b.label, campaign: b.campaign, path: b.path, visits: null });
       continue;
     }
     const k = `${b.campaign}|${normPath(b.path)}`;
     let g = groups.get(k);
     if (g) { if (!g.label.split(' · ').includes(b.label)) g.label += ` · ${b.label}`; }
-    else groups.set(k, g = { label: b.label, campaign: b.campaign, path: b.path, visits: 0, matched: true });
+    else groups.set(k, g = { label: b.label, campaign: b.campaign, path: b.path, visits: 0 });
     if (!byCampaign.has(b.campaign)) byCampaign.set(b.campaign, new Set());
     byCampaign.get(b.campaign)!.add(g);
   }
-  const unknown = new Map<string, ButtonStat>();
   for (const r of rows) {
     const [campaign = '', page = ''] = r.dims;
     const n = r.values[0] ?? 0;
     const same = byCampaign.get(campaign);
     const g = groups.get(`${campaign}|${normPath(page)}`) ?? (same?.size === 1 ? [...same][0] : undefined);
-    if (g) { g.visits = (g.visits ?? 0) + n; continue; }
-    let u = unknown.get(campaign);
-    if (!u) unknown.set(campaign, u = {
-      label: `버튼 구분 안 됨 · ${campaign || '캠페인 없음'}`, campaign, path: '', visits: 0, matched: false, pages: [],
-    });
-    u.visits = (u.visits ?? 0) + n;
-    u.pages!.push(page || '(not set)');
+    if (g) g.visits = (g.visits ?? 0) + n;
   }
   const byVisits = (a: ButtonStat, b: ButtonStat) => (b.visits ?? 0) - (a.visits ?? 0);
-  // 메일 버튼 → 셀 수 없는 버튼 → 어느 버튼인지 가를 수 없는 유입
-  return [...[...groups.values()].sort(byVisits), ...unmeasured, ...[...unknown.values()].sort(byVisits)];
+  // 메일 버튼 → 셀 수 없는 버튼
+  return [...[...groups.values()].sort(byVisits), ...unmeasured];
 }
 
 /**

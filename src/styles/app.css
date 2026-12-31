@@ -696,9 +696,6 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
   word-break: keep-all; overflow-wrap: anywhere;
 }
 .perf-funnel__na { grid-column: 2 / 4; text-align: right; white-space: nowrap; color: var(--color-text-subtle); }
-.perf-funnel__sub--muted .perf-funnel__sublabel,
-.perf-funnel__sub--muted .perf-funnel__num { color: var(--color-text-subtle); }
-.perf-funnel__subhead { color: var(--color-text-subtle); padding-left: calc(72px + var(--space-gap-sm)); margin-top: var(--space-stack-xs); }
 
 /* ── 추이 ── */
 .perf-trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: var(--space-gap-lg); }
