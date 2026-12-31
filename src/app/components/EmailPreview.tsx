@@ -272,9 +272,6 @@ function DarkModeBanner({ isDark, isFixed }: { isDark: boolean; isFixed: boolean
 /* ══════════════════════════════════════════
    Main Component
 ══════════════════════════════════════════ */
-/** 성과를 셀 수 있는 분류. 발신템플릿은 GA4 에 구분 값(utm)이 없어 셀 수 없으므로 아이콘을 두지 않는다. */
-const PERF_CATEGORY = '콜드메일';
-
 export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?: boolean } = {}) {
   const templates = DEFAULT_TEMPLATES;
   const navigate = useNavigate();
@@ -299,8 +296,8 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
     if (g) return { kind: 'group', name: g };
     const v = params.get('perf');
     if (!v) return null;
-    if (v === 'entry') return linked && linked.category === PERF_CATEGORY ? { kind: 'entry', title: linked.label, templates: entryOf(linked) } : null;
-    return v === PERF_CATEGORY ? { kind: 'category', name: v } : null;
+    if (v === 'entry') return linked ? { kind: 'entry', title: linked.label, templates: entryOf(linked) } : null;
+    return { kind: 'category', name: v };
   });
   // A/B 묶음은 id를 공유하므로 선택 상태는 줄마다 고유한 key로 잡는다.
   const [activeKey, setActiveKey] = useState(linked?.key ?? templates[0]?.key ?? '01');
