@@ -144,7 +144,7 @@ function buttonsOf(html: string): MailButton[] {
     // 버튼 안에 덧붙인 작은 글(<div>사업 기간 …</div>)은 빼고 버튼 글자만 쓴다
     const text = plain(m[2].replace(/<div\b[\s\S]*?<\/div>/gi, ' ')) || plain(m[2]);
     out.push({
-      label: (text || alt || url.pathname).replace(/\s*[→›>]+$/, ''),
+      label: (text || alt || url.pathname).replace(/\s*[→›>]+$/, '') + (/\.pdf$/i.test(url.pathname) ? ' (PDF)' : ''),
       campaign: url.searchParams.get('utm_campaign') ?? '',
       path: url.pathname || '/',
       host: url.hostname.toLowerCase(),

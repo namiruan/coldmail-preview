@@ -30,13 +30,16 @@ export function Funnel({ v, max }: { v: Variant; max: number }) {
         const prev = i > 0 ? v[STEPS[i - 1].key] : null;
         const w = n === null || max === 0 ? 0 : Math.max(n / max, n > 0 ? 0.01 : 0);
         return (
-          <li key={s.key} className="perf-funnel__step">
-            <span className="perf-funnel__label text-meta">{s.label}</span>
-            <span className="perf-funnel__track">
-              <span className="perf-funnel__bar" style={{ width: `${w * 100}%`, background: seriesColor(v.variant) }} />
-            </span>
-            <span className="perf-funnel__num text-table-cell-md">{int(n)}</span>
-            <span className="perf-funnel__rate text-meta">{i > 0 ? pct(rate(n, prev)) : ''}</span>
+          <li key={s.key} className="perf-funnel__item">
+            <div className="perf-funnel__step">
+              <span className="perf-funnel__label text-meta">{s.label}</span>
+              <span className="perf-funnel__track">
+                <span className="perf-funnel__bar" style={{ width: `${w * 100}%`, background: seriesColor(v.variant) }} />
+              </span>
+              <span className="perf-funnel__num text-table-cell-md">{int(n)}</span>
+              <span className="perf-funnel__rate text-meta">{i > 0 ? pct(rate(n, prev)) : ''}</span>
+            </div>
+            {s.key === 'visits' && v.buttons.length > 0 && <Buttons v={v} />}
           </li>
         );
       })}
@@ -93,8 +96,6 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
 
       <Funnel v={v} max={max} />
 
-      {v.buttons.length > 0 && <Buttons v={v} />}
-
       {v.thresholded && (
         <p className="perf-card__warn text-helper">
           <AlertTriangle className="ico-sm" aria-hidden />
@@ -107,23 +108,37 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
 }
 
 /* ══════════════════════════════════════════
-   버튼별 유입 — 캠페인 × 방문 페이지
+   버튼별 유입 — 사이트 유입 아래, 캠페인 × 방문 페이지
 ══════════════════════════════════════════ */
+const OTHER_HINT: Record<string, string> = {
+  '(not set)': '시작 페이지가 기록되지 않은 세션입니다. 페이지를 보기 전에 세션이 시작된 경우 등입니다.',
+};
+
 function Buttons({ v }: { v: Variant }) {
+  const buttons = v.buttons.filter(b => b.matched);
+  const others = v.buttons.filter(b => !b.matched);
+  const row = (b: Variant['buttons'][number], muted: boolean) => (
+    <li key={`${b.campaign}|${b.path}|${b.label}`} className={`perf-funnel__sub${muted ? ' perf-funnel__sub--muted' : ''}`}
+      title={OTHER_HINT[b.path] ?? `${b.path || '(not set)'} · utm_campaign=${b.campaign || '없음'}`}>
+      <span className="perf-funnel__sublabel text-meta">{b.label}</span>
+      {b.visits === null
+        ? <span className="perf-funnel__na text-meta">측정 안 됨</span>
+        : <>
+            <span className="perf-funnel__num text-table-cell-md">{int(b.visits)}</span>
+            <span className="perf-funnel__rate text-meta">{pct(rate(b.visits, v.visits))}</span>
+          </>}
+    </li>
+  );
   return (
-    <section className="perf-buttons" aria-label={`시안 ${v.variant} 버튼별 사이트 유입`}>
-      <h4 className="text-meta perf-buttons__head">버튼별 사이트 유입</h4>
-      <ul className="perf-buttons__list">
-        {v.buttons.map(b => (
-          <li key={`${b.campaign}|${b.path}|${b.label}`} className="perf-buttons__row"
-            title={`${b.path} · utm_campaign=${b.campaign || '없음'}`}>
-            <span className="perf-buttons__label text-body">{b.label}</span>
-            <span className="perf-buttons__num text-table-cell-md">{b.visits === null ? '측정 안 됨' : int(b.visits)}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="text-helper perf-helper">한 사람이 버튼을 여럿 누르면 버튼마다 셉니다.</p>
-    </section>
+    <ul className="perf-funnel__subs" aria-label={`시안 ${v.variant} 버튼별 사이트 유입`}>
+      {buttons.map(b => row(b, false))}
+      {others.length > 0 && (
+        <>
+          <li className="perf-funnel__subhead text-helper">버튼과 맞지 않는 시작 페이지</li>
+          {others.map(b => row(b, true))}
+        </>
+      )}
+    </ul>
   );
 }
 

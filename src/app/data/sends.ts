@@ -36,6 +36,9 @@ export interface MailButton {
 
 /** GA4(김반장 웹 스트림)가 붙어 있는 사이트. 다른 곳으로 가는 버튼은 셀 수 없다. */
 export const MEASURED_HOSTS = ['www.kbz.co.kr', 'kbz.co.kr'];
+/** 파일로 바로 가는 링크(PDF 등)는 GA4 태그가 돌지 않아 셀 수 없다 */
+const FILE_LINK = /\.(pdf|zip|hwp|hwpx|docx?|xlsx?|pptx?|png|jpe?g)$/i;
+const measurable = (b: MailButton) => MEASURED_HOSTS.includes(b.host) && !FILE_LINK.test(b.path);
 
 /** 버튼별 유입 */
 export interface ButtonStat {
@@ -44,6 +47,8 @@ export interface ButtonStat {
   path: string;
   /** null 이면 GA4 가 없는 사이트로 가는 버튼이라 셀 수 없다 */
   visits: number | null;
+  /** false 면 메일 버튼과 맞지 않는 방문 페이지(다른 주소로 넘겨진 경우·(not set) 등) */
+  matched: boolean;
 }
 
 /** 시안 하나의 숫자 */
@@ -62,7 +67,7 @@ export interface SendRow {
   visits: number | null;
   formStarts: number | null;
   formEnds: number | null;
-  /** 버튼별 유입. 문서에 예전 값을 적어 둔 시안은 비어 있다 */
+  /** 버튼별 유입. 문서에 유입을 직접 적어 둔 시안도 GA4 에서 센다 */
   buttons: ButtonStat[];
   /** GA4 가 작은 숫자를 가렸을 수 있다(데이터 기준점) */
   thresholded: boolean;
@@ -117,23 +122,26 @@ function matchButtons(buttons: MailButton[], rows: { dims: string[]; values: num
   const groups = new Map<string, ButtonStat>();
   const unmeasured: ButtonStat[] = [];
   for (const b of buttons) {
-    if (!MEASURED_HOSTS.includes(b.host)) {
-      unmeasured.push({ label: b.label, campaign: b.campaign, path: b.path, visits: null });
+    if (!measurable(b)) {
+      unmeasured.push({ label: b.label, campaign: b.campaign, path: b.path, visits: null, matched: true });
       continue;
     }
     const k = `${b.campaign}|${normPath(b.path)}`;
     const g = groups.get(k);
     if (g) { if (!g.label.split(' · ').includes(b.label)) g.label += ` · ${b.label}`; }
-    else groups.set(k, { label: b.label, campaign: b.campaign, path: b.path, visits: 0 });
+    else groups.set(k, { label: b.label, campaign: b.campaign, path: b.path, visits: 0, matched: true });
   }
   for (const r of rows) {
     const [campaign = '', page = ''] = r.dims;
     const k = `${campaign}|${normPath(page)}`;
     const g = groups.get(k);
     if (g) g.visits = (g.visits ?? 0) + r.values[0];
-    else groups.set(k, { label: page || '(알 수 없음)', campaign, path: page, visits: r.values[0] });
+    else groups.set(k, { label: `${page || '(not set)'} · ${campaign || '캠페인 없음'}`, campaign, path: page || '(not set)', visits: r.values[0], matched: false });
   }
-  return [...[...groups.values()].sort((a, b) => (b.visits ?? 0) - (a.visits ?? 0)), ...unmeasured];
+  const all = [...groups.values()];
+  const byVisits = (a: ButtonStat, b: ButtonStat) => (b.visits ?? 0) - (a.visits ?? 0);
+  // 메일 버튼 → 셀 수 없는 버튼 → 버튼과 맞지 않는 방문 페이지
+  return [...all.filter(x => x.matched).sort(byVisits), ...unmeasured, ...all.filter(x => !x.matched).sort(byVisits)];
 }
 
 /**
@@ -164,8 +172,9 @@ export async function loadTemplateStats(c: GaConfig, specs: TemplateSpec[]): Pro
   return specs.map(s => {
     const r = got.get(s.key);
     const manual = SEND_COUNTS[s.key];
-    // 문서에 예전 값을 적어 두었으면 그것을 쓴다(구글 시트 시절에 세어 둔 값)
+    // 문서에 예전 값을 적어 두었으면 그것을 쓴다(구글 시트 시절에 세어 둔 값). 버튼별 유입은 늘 GA4 에서.
     const useManual = manual?.visits !== null && manual?.visits !== undefined;
+    const counted = useManual ? r?.slice(3) : r;
     return {
       id: s.key,
       start: s.start,
@@ -180,8 +189,8 @@ export async function loadTemplateStats(c: GaConfig, specs: TemplateSpec[]): Pro
       visits: manual?.visits ?? total(r?.[0]),
       formStarts: manual?.formStarts ?? total(r?.[1]),
       formEnds: manual?.formEnds ?? total(r?.[2]),
-      buttons: r && !useManual ? matchButtons(s.buttons, r[3].rows) : [],
-      thresholded: !useManual && !!r?.some(x => x.thresholded),
+      buttons: matchButtons(s.buttons, r?.[3].rows ?? []),
+      thresholded: !!counted?.some(x => x.thresholded),
     };
   });
 }

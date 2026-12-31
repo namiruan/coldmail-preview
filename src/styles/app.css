@@ -679,18 +679,26 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
 .perf-funnel__num  { text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text-body); }
 .perf-funnel__rate { text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text-subtle); }
 
-/* ── 버튼별 유입 ── */
-.perf-buttons { display: grid; gap: var(--space-stack-sm); }
-.perf-buttons__head { margin: 0; color: var(--color-text-label); }
-.perf-buttons__list { display: grid; gap: var(--space-stack-sm); list-style: none; margin: 0; padding: 0; }
-.perf-buttons__row {
+/* ── 버튼별 유입 — 사이트 유입 아래 ── */
+.perf-funnel__item { display: grid; gap: var(--space-stack-sm); }
+.perf-funnel__subs { display: grid; gap: var(--space-stack-xs); list-style: none; margin: 0; padding: 0; }
+.perf-funnel__sub {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr 64px 52px;
   align-items: baseline;
   gap: var(--space-gap-sm);
+  padding-left: calc(72px + var(--space-gap-sm));
 }
-.perf-buttons__label { color: var(--color-text-body); word-break: keep-all; overflow-wrap: anywhere; }
-.perf-buttons__num { text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text-body); white-space: nowrap; }
+.perf-funnel__sublabel {
+  color: var(--color-text-body);
+  padding-left: var(--space-gap-sm);
+  border-left: var(--stroke-sm) var(--stroke-solid) var(--color-border-subtle);
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.perf-funnel__na { grid-column: 2 / 4; text-align: right; white-space: nowrap; color: var(--color-text-subtle); }
+.perf-funnel__sub--muted .perf-funnel__sublabel,
+.perf-funnel__sub--muted .perf-funnel__num { color: var(--color-text-subtle); }
+.perf-funnel__subhead { color: var(--color-text-subtle); padding-left: calc(72px + var(--space-gap-sm)); margin-top: var(--space-stack-xs); }
 
 /* ── 추이 ── */
 .perf-trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: var(--space-gap-lg); }
