@@ -17,7 +17,7 @@ const rows = (tableUnder(doc, COUNTS_HEADING) ?? []) as Record<string, string>[]
 export interface SendCount {
   sent: number | null;
   opened: number | null;
-  /** 비어 있으면 BigQuery 가 센다. BigQuery 에서 지워진 기간만 예전 값을 적는다. */
+  /** 비어 있으면 GA4 가 센다. 적혀 있으면(구글 시트 시절에 세어 둔 값) 그것을 쓴다. */
   visits: number | null;
   formStarts: number | null;
   formEnds: number | null;
