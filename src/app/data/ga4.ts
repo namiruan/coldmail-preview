@@ -183,11 +183,30 @@ const decode = (r: RawReport): Report => ({
   thresholded: !!r.metadata?.subjectToThresholding,
 });
 
-/** 보고서 여럿을 돌린다. API 가 한 번에 다섯 개까지 받으므로 나눠 부른다. */
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/** 동시 요청 한도에 걸렸으면 잠깐 쉬었다 다시 부른다. 시간·하루 한도는 기다려도 안 풀리므로 그대로 던진다. */
+async function callRetry(path: string, body: unknown) {
+  for (let i = 0; ; i++) {
+    try {
+      return await call(path, body);
+    } catch (e) {
+      if (!(e instanceof GaError && e.status === 429 && /concurrent/i.test(e.message)) || i >= 3) throw e;
+      await wait(1500 * (i + 1));
+    }
+  }
+}
+
+/**
+ * 보고서 여럿을 돌린다. API 가 한 번에 다섯 개까지 받으므로 나눠 부르고,
+ * 속성마다 동시 요청 한도(표준 속성 10개)가 있어 묶음은 **하나씩 차례로** 보낸다.
+ */
 export async function runReports(c: GaConfig, requests: ReportRequest[]): Promise<Report[]> {
   const path = `/properties/${encodeURIComponent(c.propertyId)}:batchRunReports`;
-  const chunks: ReportRequest[][] = [];
-  for (let i = 0; i < requests.length; i += 5) chunks.push(requests.slice(i, i + 5));
-  const out = await Promise.all(chunks.map(ch => call(path, { requests: ch })));
-  return out.flatMap(o => ((o.reports ?? []) as RawReport[]).map(decode));
+  const out: Report[] = [];
+  for (let i = 0; i < requests.length; i += 5) {
+    const o = await callRetry(path, { requests: requests.slice(i, i + 5) });
+    out.push(...((o.reports ?? []) as RawReport[]).map(decode));
+  }
+  return out;
 }

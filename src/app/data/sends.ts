@@ -106,7 +106,7 @@ function filterOf(s: TemplateSpec, events: string[]): FilterExpr {
 }
 
 /** 방문 페이지 비교용 — 끝의 / 와 대소문자를 무시한다 */
-const normPath = (p: string) => (p.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/').toLowerCase();
+const normPath = (p: string = '') => (p.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/').toLowerCase();
 
 /**
  * GA4 의 캠페인 × 방문 페이지 줄을 메일 버튼에 잇는다.
@@ -127,7 +127,7 @@ function matchButtons(buttons: MailButton[], rows: { dims: string[]; values: num
     else groups.set(k, { label: b.label, campaign: b.campaign, path: b.path, visits: 0 });
   }
   for (const r of rows) {
-    const [campaign, page] = r.dims;
+    const [campaign = '', page = ''] = r.dims;
     const k = `${campaign}|${normPath(page)}`;
     const g = groups.get(k);
     if (g) g.visits = (g.visits ?? 0) + r.values[0];
