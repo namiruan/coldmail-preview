@@ -271,6 +271,9 @@ function DarkModeBanner({ isDark, isFixed }: { isDark: boolean; isFixed: boolean
 /* ══════════════════════════════════════════
    Main Component
 ══════════════════════════════════════════ */
+/** 성과를 셀 수 있는 분류. 발신템플릿은 GA4 에 구분 값(utm)이 없어 셀 수 없으므로 아이콘을 두지 않는다. */
+const PERF_CATEGORY = '콜드메일';
+
 export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?: boolean } = {}) {
   const templates = DEFAULT_TEMPLATES;
   const navigate = useNavigate();
@@ -292,8 +295,8 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
   const [perf, setPerf] = useState<PerfScope | null>(() => {
     const v = params.get('perf');
     if (!v) return null;
-    if (v === 'entry') return linked ? { kind: 'entry', title: linked.label, templates: entryOf(linked) } : null;
-    return { kind: 'category', name: v };
+    if (v === 'entry') return linked && linked.category === PERF_CATEGORY ? { kind: 'entry', title: linked.label, templates: entryOf(linked) } : null;
+    return v === PERF_CATEGORY ? { kind: 'category', name: v } : null;
   });
   // A/B 묶음은 id를 공유하므로 선택 상태는 줄마다 고유한 key로 잡는다.
   const [activeKey, setActiveKey] = useState(linked?.key ?? templates[0]?.key ?? '01');
@@ -407,7 +410,8 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
   // 성과를 보는 중에 위·아래 화살표로 옮기면 옮겨 간 메일의 성과를 보여 준다
   useEffect(() => {
     if (perf?.kind === 'entry' && !perf.templates.some(t => t.key === current.key)) {
-      setPerf({ kind: 'entry', title: current.label, templates: entryOf(current) });
+      // 성과를 셀 수 없는 분류(발신템플릿)로 옮기면 성과를 닫고 미리보기로 돌아간다
+      setPerf(current.category === PERF_CATEGORY ? { kind: 'entry', title: current.label, templates: entryOf(current) } : null);
     }
   }, [current, perf, entryOf]);
   const sourceHtml = draft ?? current.html;
@@ -563,7 +567,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                 {/* 대분류 — 콜드메일 / 발신템플릿. 구역이므로 위에 선을 긋는다 */}
                 <div className="rail__section">
                   <span>{sec.name}</span>
-                  <button
+                  {sec.name === PERF_CATEGORY && <button
                     onClick={() => setPerf({ kind: 'category', name: sec.name })}
                     aria-pressed={perf?.kind === 'category' && perf.name === sec.name}
                     title={`${sec.name} 전체 성과 보기`}
@@ -571,7 +575,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                     className={`rail__section-perf${perf?.kind === 'category' && perf.name === sec.name ? ' rail__section-perf--on' : ''}`}
                   >
                     <BarChart3 className="ico-sm" />
-                  </button>
+                  </button>}
                 </div>
 
                 {sec.groups.map(g => {
@@ -620,7 +624,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                                   하나가 아니다. 그때는 어느 시안인지 고른 뒤, 아래
                                   시안 줄에서 그 파일로 간다. */}
                               <div className="rail__actions">
-                                <button
+                                {sec.name === PERF_CATEGORY && <button
                                   onClick={() => {
                                     setActiveKey(shown.key);
                                     setPerf({ kind: 'entry', title: entry.label, templates: entry.variants });
@@ -631,7 +635,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                                   className={`rail__act${perfOn ? ' rail__act--on' : ''}`}
                                 >
                                   <BarChart3 className="ico-sm" />
-                                </button>
+                                </button>}
                                 {!hasVariants && (
                                   <a
                                     href={blobUrl(shown.path)}
