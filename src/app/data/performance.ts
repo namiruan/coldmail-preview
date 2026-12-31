@@ -1,9 +1,9 @@
 /**
- * 콜드메일 성과 — BigQuery 의 발송 기록(sends.ts)을 기간별 A/B 묶음으로 정리하고,
+ * 콜드메일 성과 — GA4 에서 센 시안별 숫자(sends.ts)를 기간별 A/B 묶음으로 정리하고,
  * 각 줄을 보낸 시안 파일과 잇는다.
  */
 import { DEFAULT_TEMPLATES, type EmailTemplate } from './defaultTemplates';
-import { UTM_SOURCES, type SendRow, type TemplateSpec } from './sends';
+import { UTM_SOURCES, type ButtonStat, type MailButton, type SendRow, type TemplateSpec } from './sends';
 
 export interface Variant {
   id: string;
@@ -18,6 +18,10 @@ export interface Variant {
   visits: number | null;
   formStarts: number | null;
   formEnds: number | null;
+  /** 버튼별 유입 */
+  buttons: ButtonStat[];
+  /** GA4 가 작은 숫자를 가렸을 수 있다 */
+  thresholded: boolean;
   template?: EmailTemplate;
 }
 
@@ -62,6 +66,8 @@ export function toPeriods(rows: SendRow[]): Period[] {
       visits: r.visits,
       formStarts: r.formStarts,
       formEnds: r.formEnds,
+      buttons: r.buttons,
+      thresholded: r.thresholded,
     };
     v.template = (r.templateKey && DEFAULT_TEMPLATES.find(t => t.key === r.templateKey)) || matchTemplate(v, r.start);
     p.variants.push(v);
@@ -125,6 +131,28 @@ function linkValues(html: string, name: string): string[] {
   const re = new RegExp(`[?&]${name}=([^&"'\\s#]+)`, 'g');
   return [...new Set([...decodeAmp(html).matchAll(re)].map(m => decodeURIComponent(m[1])))];
 }
+/** 메일 안 웹 링크를 버튼으로 — 이름은 링크 글자, 없으면 이미지의 alt */
+function buttonsOf(html: string): MailButton[] {
+  const out: MailButton[] = [];
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = decodeAmp(m[1].match(/href\s*=\s*"([^"]*)"/i)?.[1] ?? '');
+    if (!/^https?:/i.test(href)) continue;
+    let url: URL;
+    try { url = new URL(href); } catch { continue; }
+    const alt = m[2].match(/alt\s*=\s*"([^"]*)"/i)?.[1] ?? '';
+    const plain = (x: string) => x.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+    // 버튼 안에 덧붙인 작은 글(<div>사업 기간 …</div>)은 빼고 버튼 글자만 쓴다
+    const text = plain(m[2].replace(/<div\b[\s\S]*?<\/div>/gi, ' ')) || plain(m[2]);
+    out.push({
+      label: (text || alt || url.pathname).replace(/\s*[→›>]+$/, ''),
+      campaign: url.searchParams.get('utm_campaign') ?? '',
+      path: url.pathname || '/',
+      host: url.hostname.toLowerCase(),
+    });
+  }
+  return out;
+}
+
 const yearAgo = () => {
   const d = new Date(Date.now() - 365 * 864e5);
   return d.toISOString().slice(0, 10);
@@ -145,6 +173,7 @@ export function specOf(t: EmailTemplate): TemplateSpec {
     sources: [...UTM_SOURCES, ...linkValues(t.html, 'utm_source'), t.utm?.source ?? ''].filter((x, i, a) => x && x !== '-' && a.indexOf(x) === i),
     campaigns: add(linkValues(t.html, 'utm_campaign'), t.utm?.campaign),
     subject: title,
+    buttons: buttonsOf(t.html),
   };
 }
 

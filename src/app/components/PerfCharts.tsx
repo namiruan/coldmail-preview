@@ -1,5 +1,5 @@
 import {
-  Trophy, Eye, Pencil,
+  Trophy, Eye, Pencil, AlertTriangle,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -93,7 +93,37 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
 
       <Funnel v={v} max={max} />
 
+      {v.buttons.length > 0 && <Buttons v={v} />}
+
+      {v.thresholded && (
+        <p className="perf-card__warn text-helper">
+          <AlertTriangle className="ico-sm" aria-hidden />
+          GA4 가 작은 숫자를 가렸을 수 있습니다(데이터 기준점).
+        </p>
+      )}
+
     </article>
+  );
+}
+
+/* ══════════════════════════════════════════
+   버튼별 유입 — 캠페인 × 방문 페이지
+══════════════════════════════════════════ */
+function Buttons({ v }: { v: Variant }) {
+  return (
+    <section className="perf-buttons" aria-label={`시안 ${v.variant} 버튼별 사이트 유입`}>
+      <h4 className="text-meta perf-buttons__head">버튼별 사이트 유입</h4>
+      <ul className="perf-buttons__list">
+        {v.buttons.map(b => (
+          <li key={`${b.campaign}|${b.path}|${b.label}`} className="perf-buttons__row"
+            title={`${b.path} · utm_campaign=${b.campaign || '없음'}`}>
+            <span className="perf-buttons__label text-body">{b.label}</span>
+            <span className="perf-buttons__num text-table-cell-md">{b.visits === null ? '측정 안 됨' : int(b.visits)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-helper perf-helper">한 사람이 버튼을 여럿 누르면 버튼마다 셉니다.</p>
+    </section>
   );
 }
 

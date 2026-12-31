@@ -1,15 +1,20 @@
 /**
  * 콜드메일 성과 — 시안마다 GA4 에서 유입·신청을 세고, 손으로 적은 전송·오픈을 붙인다.
  * 전송·오픈은 발송 도구에서 자동으로 가져올 수 없어 templates/README.md 에 적는다(sendCounts.ts).
- * BigQuery 에는 읽기만 한다 — 쓰기 권한도, 결제도 필요 없다.
+ * GA4 에는 읽기만 한다.
  *
- * 세는 방식은 예전 앱스 스크립트와 같다.
- *   사이트 유입 = 기간 안 session_start 중 utm(source·medium·campaign·content)이 맞는 사람
- *   신청 유입   = 그 사람 중 같은 기간에 consult/demo_form_start 가 있는 사람
- *   신청 완료   = 그 사람 중 같은 기간에 consult/demo_form_end 가 있는 사람
- * 앱스 스크립트는 줄마다 쿼리 셋을 돌렸지만, 여기서는 한 번에 모든 시안을 센다.
+ * 세는 방식 — GA4 Data API(runReport), 측정항목은 모두 「총 사용자」(totalUsers).
+ *   사이트 유입 = 기간 안 session_start 중 세션 수동 UTM(소스·매체·캠페인·광고 콘텐츠)이 맞는 사람
+ *   신청 유입   = 같은 UTM 세션에서 consult/demo_form_start 를 낸 사람
+ *   신청 완료   = 같은 UTM 세션에서 consult/demo_form_end 를 낸 사람
+ *   버튼별 유입 = 사이트 유입을 세션 수동 캠페인 × 방문 페이지로 나눈 것
+ *
+ * 예전 BigQuery 쿼리는 「메일로 온 사람이 기간 안 어느 세션에서든 신청한 것」을 셌다.
+ * GA4 보고서는 사람 단위로 교집합을 낼 수 없어 「그 UTM 이 붙은 세션의 신청」을 센다.
+ * 메일로 온 뒤 직접 다시 들어와 신청한 세션은 GA4 가 앞선 메일 캠페인에 붙이므로
+ * 대부분 함께 잡히지만, 다른 광고로 다시 들어와 신청했다면 빠진다.
  */
-import { query, tableRef, type BqConfig } from './bigquery';
+import { runReports, type GaConfig, type FilterExpr, type ReportRequest } from './ga4';
 import { SEND_COUNTS } from './sendCounts';
 
 /* utm_source: 과거는 'coldmail', 앞으로는 'kbz_mail'. 늘면 여기에 넣는다. */
@@ -19,7 +24,29 @@ const FORM_START = ['consult_form_start', 'demo_form_start'];
 const FORM_END = ['consult_form_end', 'demo_form_end'];
 const TZ = 'Asia/Seoul';
 
-/** 테이블 한 줄 + 센 숫자 */
+/** 메일 안 버튼(링크) 하나. 캠페인 × 도착 페이지로 GA4 의 방문 페이지와 잇는다. */
+export interface MailButton {
+  label: string;
+  campaign: string;
+  /** 도착 페이지 경로. 홈은 '/' */
+  path: string;
+  /** 도착 페이지 주소의 호스트 */
+  host: string;
+}
+
+/** GA4(김반장 웹 스트림)가 붙어 있는 사이트. 다른 곳으로 가는 버튼은 셀 수 없다. */
+export const MEASURED_HOSTS = ['www.kbz.co.kr', 'kbz.co.kr'];
+
+/** 버튼별 유입 */
+export interface ButtonStat {
+  label: string;
+  campaign: string;
+  path: string;
+  /** null 이면 GA4 가 없는 사이트로 가는 버튼이라 셀 수 없다 */
+  visits: number | null;
+}
+
+/** 시안 하나의 숫자 */
 export interface SendRow {
   id: string;
   start: string;           // yyyy-MM-dd
@@ -35,12 +62,11 @@ export interface SendRow {
   visits: number | null;
   formStarts: number | null;
   formEnds: number | null;
+  /** 버튼별 유입. 문서에 예전 값을 적어 둔 시안은 비어 있다 */
+  buttons: ButtonStat[];
+  /** GA4 가 작은 숫자를 가렸을 수 있다(데이터 기준점) */
+  thresholded: boolean;
 }
-
-export type SendInput = Omit<SendRow, 'id' | 'visits' | 'formStarts' | 'formEnds'>;
-
-const eventsRef = (c: BqConfig) => tableRef(c, c.gaDataset, 'events_*');
-const list = (xs: string[]) => xs.map(x => `'${x}'`).join(', ');
 
 /* ══════════════════════════════════════════
    시안 기준 — 기간·A/B·캠페인은 시안에서, 전송·오픈만 손으로
@@ -56,67 +82,90 @@ export interface TemplateSpec {
   sources: string[];          // utm_source
   campaigns: string[];        // utm_campaign — 메일 안 링크가 여럿이면 모두. 비면 가리지 않는다
   subject: string;
+  /** 메일 안 웹 링크(버튼). 전화 링크는 GA4 에 잡히지 않아 뺀다 */
+  buttons: MailButton[];
 }
 
-const lit = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-const arr = (xs: string[]) => (xs.length ? `[${xs.map(lit).join(', ')}]` : 'ARRAY<STRING>[]');
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+
+const exact = (fieldName: string, value: string): FilterExpr =>
+  ({ filter: { fieldName, stringFilter: { value, matchType: 'EXACT' } } });
+const inList = (fieldName: string, values: string[]): FilterExpr =>
+  ({ filter: { fieldName, inListFilter: { values } } });
+
+/** 시안의 UTM 조건 + 이벤트 이름 */
+function filterOf(s: TemplateSpec, events: string[]): FilterExpr {
+  const xs: FilterExpr[] = [
+    inList('eventName', events),
+    inList('sessionManualSource', s.sources),
+    exact('sessionManualMedium', UTM_MEDIUM),
+  ];
+  if (s.campaigns.length) xs.push(inList('sessionManualCampaignName', s.campaigns));
+  if (s.content) xs.push(exact('sessionManualAdContent', s.content));
+  return { andGroup: { expressions: xs } };
+}
+
+/** 방문 페이지 비교용 — 끝의 / 와 대소문자를 무시한다 */
+const normPath = (p: string) => (p.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/').toLowerCase();
+
+/**
+ * GA4 의 캠페인 × 방문 페이지 줄을 메일 버튼에 잇는다.
+ * 같은 캠페인·같은 페이지로 가는 버튼이 둘 이상이면 GA4 로는 가를 수 없어 한 줄로 묶는다.
+ * 버튼과 맞지 않는 줄(다른 페이지로 넘겨진 경우 등)은 페이지 경로를 이름으로 둔다.
+ */
+function matchButtons(buttons: MailButton[], rows: { dims: string[]; values: number[] }[]): ButtonStat[] {
+  const groups = new Map<string, ButtonStat>();
+  const unmeasured: ButtonStat[] = [];
+  for (const b of buttons) {
+    if (!MEASURED_HOSTS.includes(b.host)) {
+      unmeasured.push({ label: b.label, campaign: b.campaign, path: b.path, visits: null });
+      continue;
+    }
+    const k = `${b.campaign}|${normPath(b.path)}`;
+    const g = groups.get(k);
+    if (g) { if (!g.label.split(' · ').includes(b.label)) g.label += ` · ${b.label}`; }
+    else groups.set(k, { label: b.label, campaign: b.campaign, path: b.path, visits: 0 });
+  }
+  for (const r of rows) {
+    const [campaign, page] = r.dims;
+    const k = `${campaign}|${normPath(page)}`;
+    const g = groups.get(k);
+    if (g) g.visits = (g.visits ?? 0) + r.values[0];
+    else groups.set(k, { label: page || '(알 수 없음)', campaign, path: page, visits: r.values[0] });
+  }
+  return [...[...groups.values()].sort((a, b) => (b.visits ?? 0) - (a.visits ?? 0)), ...unmeasured];
+}
 
 /**
  * 시안마다 유입·신청을 세고, 손으로 적은 전송·오픈을 붙여 돌려준다.
- * 전송·오픈은 발송 기록 테이블에서 template_key 로 찾는다.
+ * 시안 하나에 보고서 넷(유입·신청 유입·신청 완료·버튼별 유입)을 돌린다.
  */
-export async function loadTemplateStats(c: BqConfig, specs: TemplateSpec[]): Promise<SendRow[]> {
-  if (!specs.length) return [];
-  const structs = specs.map(s =>
-    `STRUCT(${lit(s.key)} AS k, DATE ${lit(s.start)} AS start_date, ${s.end ? `DATE ${lit(s.end)}` : 'CAST(NULL AS DATE)'} AS end_date, ` +
-    `${s.content ? lit(s.content) : 'CAST(NULL AS STRING)'} AS content, ${arr(s.sources)} AS sources, ${arr(s.campaigns)} AS camps)`);
-  const sql = `
-WITH s AS (
-  SELECT *, IFNULL(end_date, CURRENT_DATE('${TZ}')) AS until
-  FROM UNNEST([${structs.join(',\n    ')}])
-),
-ev AS (
-  SELECT user_pseudo_id, event_name, PARSE_DATE('%Y%m%d', event_date) AS d,
-         collected_traffic_source.manual_source        AS src,
-         collected_traffic_source.manual_medium        AS medium,
-         collected_traffic_source.manual_campaign_name AS camp,
-         collected_traffic_source.manual_content       AS cont
-  FROM ${eventsRef(c)}
-  WHERE _TABLE_SUFFIX BETWEEN FORMAT_DATE('%Y%m%d', (SELECT MIN(start_date) FROM s))
-                          AND FORMAT_DATE('%Y%m%d', CURRENT_DATE('${TZ}'))
-    AND event_name IN ('session_start', ${list([...FORM_START, ...FORM_END])})
-),
-utm AS (
-  SELECT DISTINCT s.k, e.user_pseudo_id
-  FROM s JOIN ev e
-    ON e.event_name = 'session_start'
-   AND e.d BETWEEN s.start_date AND s.until
-   AND e.src IN UNNEST(s.sources)
-   AND e.medium = '${UTM_MEDIUM}'
-   AND (ARRAY_LENGTH(s.camps) = 0 OR e.camp IN UNNEST(s.camps))
-   AND (s.content IS NULL OR e.cont = s.content)
-),
-form AS (
-  SELECT DISTINCT s.k, e.user_pseudo_id,
-         IF(e.event_name IN (${list(FORM_START)}), 'start', 'end') AS kind
-  FROM s JOIN ev e
-    ON e.event_name IN (${list([...FORM_START, ...FORM_END])})
-   AND e.d BETWEEN s.start_date AND s.until
-),
-counts AS (
-  SELECT u.k,
-         COUNT(DISTINCT u.user_pseudo_id) AS visits,
-         COUNT(DISTINCT IF(f.kind = 'start', f.user_pseudo_id, NULL)) AS form_starts,
-         COUNT(DISTINCT IF(f.kind = 'end',   f.user_pseudo_id, NULL)) AS form_ends
-  FROM utm u LEFT JOIN form f ON f.k = u.k AND f.user_pseudo_id = u.user_pseudo_id
-  GROUP BY u.k
-)
-SELECT s.k, IFNULL(n.visits, 0) AS visits, IFNULL(n.form_starts, 0) AS form_starts, IFNULL(n.form_ends, 0) AS form_ends
-FROM s LEFT JOIN counts n USING (k)`;
+export async function loadTemplateStats(c: GaConfig, specs: TemplateSpec[]): Promise<SendRow[]> {
+  const now = today();
+  // 아직 시작하지 않은 시안은 GA4 가 날짜 오류를 내므로 부르지 않는다
+  const live = specs.filter(s => s.start <= now);
+  const range = (s: TemplateSpec) => [{ startDate: s.start, endDate: s.end && s.end < now ? s.end : 'today' }];
+  const users = [{ name: 'totalUsers' }];
 
-  const got = new Map((await query(c, sql)).map(r => [String(r.k), r]));
+  const requests: ReportRequest[] = live.flatMap(s => [
+    { dateRanges: range(s), metrics: users, dimensionFilter: filterOf(s, ['session_start']) },
+    { dateRanges: range(s), metrics: users, dimensionFilter: filterOf(s, FORM_START) },
+    { dateRanges: range(s), metrics: users, dimensionFilter: filterOf(s, FORM_END) },
+    {
+      dateRanges: range(s), metrics: users, limit: 100,
+      dimensions: [{ name: 'sessionManualCampaignName' }, { name: 'landingPage' }],
+      dimensionFilter: filterOf(s, ['session_start']),
+    },
+  ]);
+  const reports = requests.length ? await runReports(c, requests) : [];
+  const got = new Map(live.map((s, i) => [s.key, reports.slice(i * 4, i * 4 + 4)]));
+  const total = (r?: { rows: { values: number[] }[] }) => r?.rows[0]?.values[0] ?? 0;
+
   return specs.map(s => {
     const r = got.get(s.key);
+    const manual = SEND_COUNTS[s.key];
+    // 문서에 예전 값을 적어 두었으면 그것을 쓴다(구글 시트 시절에 세어 둔 값)
+    const useManual = manual?.visits !== null && manual?.visits !== undefined;
     return {
       id: s.key,
       start: s.start,
@@ -125,13 +174,14 @@ FROM s LEFT JOIN counts n USING (k)`;
       campaign: s.campaigns.join(', '),
       test: '',
       subject: s.subject,
-      sent: SEND_COUNTS[s.key]?.sent ?? null,
-      opened: SEND_COUNTS[s.key]?.opened ?? null,
+      sent: manual?.sent ?? null,
+      opened: manual?.opened ?? null,
       templateKey: s.key,
-      // 문서에 예전 값이 적혀 있으면 그것을 쓴다(BigQuery 에서 지워진 기간)
-      visits: SEND_COUNTS[s.key]?.visits ?? (r?.visits as number | null) ?? 0,
-      formStarts: SEND_COUNTS[s.key]?.formStarts ?? (r?.form_starts as number | null) ?? 0,
-      formEnds: SEND_COUNTS[s.key]?.formEnds ?? (r?.form_ends as number | null) ?? 0,
+      visits: manual?.visits ?? total(r?.[0]),
+      formStarts: manual?.formStarts ?? total(r?.[1]),
+      formEnds: manual?.formEnds ?? total(r?.[2]),
+      buttons: r && !useManual ? matchButtons(s.buttons, r[3].rows) : [],
+      thresholded: !useManual && !!r?.some(x => x.thresholded),
     };
   });
 }
