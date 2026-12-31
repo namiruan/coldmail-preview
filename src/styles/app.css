@@ -772,19 +772,17 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
 /* ── 추이 차트 그림 칸 — 차트가 칸을 넘어 그리지 않게 ── */
 .perf-trend__plot { min-width: 0; }
 
-/* ── 전송·오픈 — 표에서 바로 적는 칸 ── */
-.perf-table td.perf-cell-input { padding-top: 2px; padding-bottom: 2px; cursor: default; }
-.perf-num-input {
-  width: 84px; height: 30px;
-  padding: 0 var(--space-inset-md);
-  text-align: right; font-variant-numeric: tabular-nums;
-  border: var(--stroke-sm) var(--stroke-solid) transparent;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--color-text-body);
+/* ── 기간 고르기 — 아래 카드가 그 기간으로 바뀐다 ── */
+.perf-periods { display: flex; flex-wrap: wrap; gap: var(--space-gap-sm); }
+.perf-period-chip {
+  height: 32px; padding: 0 var(--space-inset-xl);
+  border: var(--stroke-sm) var(--stroke-solid) var(--color-border-default);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-base);
+  color: var(--color-text-label);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
-.perf-num-input:hover { border-color: var(--color-border-default); background: var(--color-surface-base); }
-.perf-num-input:focus { outline: none; border-color: var(--color-blue-500); background: var(--color-surface-base); }
-.perf-num-input--empty { border-color: var(--color-border-default); border-style: dashed; background: var(--color-surface-base); }
-.perf-num-input::placeholder { color: var(--color-text-brand); }
-.perf-num-input:disabled { color: var(--color-text-disabled); }
+.perf-period-chip:hover { background: var(--color-action-neutral-faint); }
+.perf-period-chip--on { border-color: var(--color-blue-500); background: var(--color-surface-brand-subtle); color: var(--color-text-brand); }
+.perf-missing { color: var(--color-text-subtle); }

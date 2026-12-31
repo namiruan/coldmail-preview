@@ -1,6 +1,7 @@
 /**
  * 콜드메일 성과 — 시안마다 GA4 에서 유입·신청을 세고, 손으로 적은 전송·오픈을 붙인다.
- * 전송·오픈은 발송 도구에서 자동으로 가져올 수 없어 BigQuery 테이블(coldmail_sends)에 적는다.
+ * 전송·오픈은 발송 도구에서 자동으로 가져올 수 없어 templates/README.md 에 적는다(sendCounts.ts).
+ * BigQuery 에는 읽기만 한다 — 쓰기 권한도, 결제도 필요 없다.
  *
  * 세는 방식은 예전 앱스 스크립트와 같다.
  *   사이트 유입 = 기간 안 session_start 중 utm(source·medium·campaign·content)이 맞는 사람
@@ -8,7 +9,8 @@
  *   신청 완료   = 그 사람 중 같은 기간에 consult/demo_form_end 가 있는 사람
  * 앱스 스크립트는 줄마다 쿼리 셋을 돌렸지만, 여기서는 한 번에 모든 시안을 센다.
  */
-import { query, tableRef, SENDS_TABLE, type BqConfig, type Param } from './bigquery';
+import { query, tableRef, type BqConfig } from './bigquery';
+import { SEND_COUNTS } from './sendCounts';
 
 /* utm_source: 과거는 'coldmail', 앞으로는 'kbz_mail'. 늘면 여기에 넣는다. */
 export const UTM_SOURCES = ['coldmail', 'kbz_mail'];
@@ -37,32 +39,8 @@ export interface SendRow {
 
 export type SendInput = Omit<SendRow, 'id' | 'visits' | 'formStarts' | 'formEnds'>;
 
-const sendsRef = (c: BqConfig) => tableRef(c, c.sendsDataset, SENDS_TABLE);
 const eventsRef = (c: BqConfig) => tableRef(c, c.gaDataset, 'events_*');
 const list = (xs: string[]) => xs.map(x => `'${x}'`).join(', ');
-
-export const createTableSql = (c: BqConfig) => `
-CREATE TABLE IF NOT EXISTS ${sendsRef(c)} (
-  id           STRING NOT NULL,
-  start_date   DATE   NOT NULL,
-  end_date     DATE,
-  variant      STRING NOT NULL,
-  campaign     STRING NOT NULL,
-  test         STRING,
-  subject      STRING,
-  sent         INT64,
-  opened       INT64,
-  template_key STRING,
-  created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP(),
-  updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP()
-)
-OPTIONS (description = '콜드메일 발송 기록 — coldmail-preview 성과 화면이 읽고 쓴다')`;
-
-export async function createTable(c: BqConfig) {
-  await query(c, createTableSql(c));
-}
-
-const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 /* ══════════════════════════════════════════
    시안 기준 — 기간·A/B·캠페인은 시안에서, 전송·오픈만 손으로
@@ -132,16 +110,9 @@ counts AS (
          COUNT(DISTINCT IF(f.kind = 'end',   f.user_pseudo_id, NULL)) AS form_ends
   FROM utm u LEFT JOIN form f ON f.k = u.k AND f.user_pseudo_id = u.user_pseudo_id
   GROUP BY u.k
-),
-typed AS (
-  SELECT template_key AS k, sent, opened
-  FROM ${sendsRef(c)}
-  WHERE template_key IS NOT NULL
-  QUALIFY ROW_NUMBER() OVER (PARTITION BY template_key ORDER BY updated_at DESC) = 1
 )
-SELECT s.k, t.sent, t.opened,
-       IFNULL(n.visits, 0) AS visits, IFNULL(n.form_starts, 0) AS form_starts, IFNULL(n.form_ends, 0) AS form_ends
-FROM s LEFT JOIN counts n USING (k) LEFT JOIN typed t USING (k)`;
+SELECT s.k, IFNULL(n.visits, 0) AS visits, IFNULL(n.form_starts, 0) AS form_starts, IFNULL(n.form_ends, 0) AS form_ends
+FROM s LEFT JOIN counts n USING (k)`;
 
   const got = new Map((await query(c, sql)).map(r => [String(r.k), r]));
   return specs.map(s => {
@@ -154,29 +125,12 @@ FROM s LEFT JOIN counts n USING (k) LEFT JOIN typed t USING (k)`;
       campaign: s.campaigns.join(', '),
       test: '',
       subject: s.subject,
-      sent: (r?.sent as number | null) ?? null,
-      opened: (r?.opened as number | null) ?? null,
+      sent: SEND_COUNTS[s.key]?.sent ?? null,
+      opened: SEND_COUNTS[s.key]?.opened ?? null,
       templateKey: s.key,
       visits: (r?.visits as number | null) ?? 0,
       formStarts: (r?.form_starts as number | null) ?? 0,
       formEnds: (r?.form_ends as number | null) ?? 0,
     };
-  });
-}
-
-/** 시안 하나의 전송·오픈을 저장한다. 그 시안의 줄이 없으면 새로 만든다. */
-export async function saveCounts(c: BqConfig, s: TemplateSpec, sent: number | null, opened: number | null) {
-  // BigQuery 무료(샌드박스) 때 만든 표는 60일 뒤 지워지게 되어 있다. 결제를 켠 뒤에는 이 기한을 없앤다.
-  await query(c, `ALTER TABLE ${sendsRef(c)} SET OPTIONS (expiration_timestamp = NULL)`).catch(() => {});
-  await query(c, `
-MERGE ${sendsRef(c)} t
-USING (SELECT @tkey AS template_key) x
-ON t.template_key = x.template_key
-WHEN MATCHED THEN UPDATE SET sent = @sent, opened = @opened, updated_at = CURRENT_TIMESTAMP()
-WHEN NOT MATCHED THEN INSERT (id, start_date, end_date, variant, campaign, subject, sent, opened, template_key)
-  VALUES (@id, @start, @end, @variant, @campaign, @subject, @sent, @opened, @tkey)`, {
-    id: newId(), start: { date: s.start }, end: { date: s.end }, variant: s.variant,
-    campaign: s.campaigns.join(', '), subject: s.subject,
-    sent: { int: sent }, opened: { int: opened }, tkey: s.key,
   });
 }

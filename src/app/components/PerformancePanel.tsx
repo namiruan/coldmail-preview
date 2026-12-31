@@ -1,47 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  RefreshCw, Settings, AlertTriangle, BarChart3, ExternalLink, X, SearchX, LogIn, Database,
+  RefreshCw, Settings, AlertTriangle, BarChart3, ExternalLink, X, SearchX, LogIn, Pencil,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { blobUrl } from '../data/repo';
+import { blobUrl, editUrl, DOC_PATH } from '../data/repo';
 import type { EmailTemplate } from '../data/defaultTemplates';
 import {
-  loadConfig, saveConfig, configReady, hasToken, signIn, signOut, datasetLocation, createDataset, BqError,
+  loadConfig, saveConfig, configReady, hasToken, signIn, signOut, BqError,
   type BqConfig,
 } from '../data/bigquery';
-import { loadTemplateStats, saveCounts, createTable, type SendRow } from '../data/sends';
-import { toPeriods, rate, pct, int, periodLabel, specOf, COLD_SPECS, type Period, type Variant } from '../data/performance';
-import { VariantCard, Trend, seriesColor } from './PerfCharts';
+import { loadTemplateStats, type SendRow } from '../data/sends';
+import { toPeriods, rate, pct, int, periodLabel, COLD_SPECS, type Period } from '../data/performance';
+import { VariantCard, Trend } from './PerfCharts';
 
 const SETUP_DOC = 'docs/performance-setup.md';
-
-/**
- * 전송 수·오픈 수 — 발송 도구에서 자동으로 가져올 수 없어 표에서 바로 적는다.
- * 포커스를 잃거나 Enter 를 누르면 저장한다. 값이 그대로면 아무것도 하지 않는다.
- */
-function NumCell({ value, label, onSave }: { value: number | null; label: string; onSave: (n: number | null) => Promise<void> }) {
-  const [text, setText] = useState(value === null ? '' : value.toLocaleString('ko-KR'));
-  const [saving, setSaving] = useState(false);
-  useEffect(() => { setText(value === null ? '' : value.toLocaleString('ko-KR')); }, [value]);
-  const commit = async () => {
-    const t = text.replace(/[,\s]/g, '');
-    const n = t === '' ? null : Number(t);
-    if (n !== null && (!isFinite(n) || n < 0)) { setText(value === null ? '' : value.toLocaleString('ko-KR')); return; }
-    const next = n === null ? null : Math.round(n);
-    if (next === value) return;
-    setSaving(true);
-    try { await onSave(next); } finally { setSaving(false); }
-  };
-  return (
-    <input
-      className={`perf-num-input text-table-cell-sm${value === null ? ' perf-num-input--empty' : ''}`}
-      inputMode="numeric" value={text} placeholder="입력" aria-label={label} disabled={saving}
-      onChange={e => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setText(value === null ? '' : value.toLocaleString('ko-KR')); } }}
-    />
-  );
-}
 
 /* ══════════════════════════════════════════
    설정 — OAuth 클라이언트 ID·프로젝트·데이터셋
@@ -63,16 +35,10 @@ function SettingsForm({ initial, onSave, onCancel, onSignOut }: {
         <span className="text-form-label">GCP 프로젝트 ID</span>
         <input className="perf-input text-input-md" value={c.projectId} onChange={set('projectId')} autoComplete="off" />
       </label>
-      <div className="perf-row2">
-        <label className="perf-field">
-          <span className="text-form-label">GA4 데이터셋</span>
+      <label className="perf-field">
+        <span className="text-form-label">GA4 데이터셋</span>
           <input className="perf-input text-input-md" value={c.gaDataset} onChange={set('gaDataset')} placeholder="analytics_…" autoComplete="off" />
-        </label>
-        <label className="perf-field">
-          <span className="text-form-label">발송 기록 데이터셋</span>
-          <input className="perf-input text-input-md" value={c.sendsDataset} onChange={set('sendsDataset')} autoComplete="off" />
-        </label>
-      </div>
+      </label>
       <span className="text-helper perf-helper">이 브라우저에만 저장됩니다. 비밀번호가 아니라 이름표라, 알려져도 BigQuery 권한 없이는 아무것도 볼 수 없습니다.</span>
       <div className="perf-settings__actions">
         <a href={blobUrl(SETUP_DOC)} target="_blank" rel="noopener noreferrer" className="btn btn--ghost btn--sm text-button-sm">
@@ -118,7 +84,6 @@ type Status =
   | 'setup'        // 설정값이 없다
   | 'signin'       // 로그인 전
   | 'loading'
-  | 'no-table'     // 발송 기록 테이블이 아직 없다
   | 'ready';
 
 /* ══════════════════════════════════════════
@@ -148,12 +113,9 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
   /** BigQuery 오류를 사람 말로 */
   const explain = (e: unknown): string => {
     if (e instanceof BqError) {
-      if (/billing has not been enabled|free tier/i.test(e.message)) {
-        return 'BigQuery 무료(샌드박스) 상태라 숫자를 저장할 수 없습니다. 읽기는 되지만, 전송·오픈을 적으려면 GCP 프로젝트에 결제 계정을 연결해야 합니다. (console.cloud.google.com/billing)';
-      }
       if (e.status === 401) return '로그인이 끝났습니다. 다시 로그인하세요.';
       if (e.status === 403) {
-        return `이 구글 계정에 BigQuery 권한이 없습니다. 프로젝트에서 「BigQuery 작업 사용자」와 「BigQuery 데이터 편집자」 역할을 받아야 합니다. (${e.message})`;
+        return `이 구글 계정에 BigQuery 권한이 없습니다. 프로젝트에서 「BigQuery 작업 사용자」와 「BigQuery 데이터 뷰어」 역할을 받아야 합니다. (${e.message})`;
       }
       return e.message;
     }
@@ -170,15 +132,8 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
       setLoadedAt(cache.at);
       setStatus('ready');
     } catch (e) {
-      // 발송 기록 테이블(또는 그 데이터셋)이 없을 때만 「만들기」로 안내한다. GA 쪽이 없으면 설정 오류다.
-      const missingSends = e instanceof BqError && e.status === 404
-        && (e.message.includes('coldmail_sends') || e.message.includes(`:${conf.sendsDataset}`) || e.message.includes(`${conf.sendsDataset} was not found`));
-      if (missingSends) {
-        setStatus('no-table');
-      } else {
-        setStatus(e instanceof BqError && e.status === 401 ? 'signin' : (cache ? 'ready' : 'signin'));
-        setError(explain(e));
-      }
+      setStatus(e instanceof BqError && e.status === 401 ? 'signin' : (cache ? 'ready' : 'signin'));
+      setError(explain(e));
     } finally {
       setBusy(false);
     }
@@ -193,35 +148,6 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
       await signIn(conf);
       setStatus(cache ? 'ready' : 'loading');
     } catch (e) { setError(explain(e)); }
-  };
-
-  const makeTable = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      // 발송 기록은 GA 데이터와 같은 위치에 있어야 한 쿼리로 함께 셀 수 있다
-      const loc = await datasetLocation(conf, conf.gaDataset);
-      if (!loc) throw new Error(`GA4 데이터셋 ${conf.gaDataset} 을 찾지 못했습니다. 설정을 확인하세요.`);
-      if (!(await datasetLocation(conf, conf.sendsDataset))) await createDataset(conf, conf.sendsDataset, loc);
-      await createTable(conf);
-      toast.success('표를 만들었습니다. 이제 전송·오픈 수를 적으세요');
-      await load();
-    } catch (e) {
-      setError(explain(e));
-      setBusy(false);
-    }
-  };
-
-  /** 표에서 고친 전송 수·오픈 수를 저장한다 */
-  const saveCount = async (v: Variant, patch: { sent?: number | null; opened?: number | null }) => {
-    if (!v.template) return;
-    try {
-      await saveCounts(conf, specOf(v.template), 'sent' in patch ? patch.sent! : v.sent, 'opened' in patch ? patch.opened! : v.opened);
-      toast.success(`시안 ${v.variant} ${'sent' in patch ? '전송 수' : '오픈 수'}를 저장했습니다`);
-      await load();
-    } catch (e) {
-      toast.error(explain(e));
-    }
   };
 
   const all = useMemo(() => (rows ? toPeriods(rows) : []), [rows]);
@@ -262,6 +188,10 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
             <RefreshCw className={`ico-sm${busy ? ' perf-spin' : ''}`} />{busy ? '세는 중…' : '새로고침'}
           </button>
         )}
+        <a href={`${editUrl(DOC_PATH)}`} target="_blank" rel="noopener noreferrer"
+          title="templates/README.md 의 「전송·오픈」 표를 GitHub 에서 고칩니다" className="btn btn--secondary btn--sm text-button-sm">
+          <Pencil className="ico-sm" />전송·오픈 고치기
+        </a>
         {status !== 'setup' && (
           <button onClick={() => setEditing(v => !v)} title="BigQuery 연결 설정" aria-label="BigQuery 연결 설정"
             className="icon-on--md perf-icon-btn">
@@ -324,24 +254,6 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
           <p className="perf-loading text-body perf-muted">BigQuery 에서 세는 중…</p>
         )}
 
-        {status === 'no-table' && (
-          <div className="perf-panel empty-state">
-            <div className="empty-state__icon" aria-hidden><Database /></div>
-            <div className="empty-state__body">
-              <p className="empty-state__title text-body">처음 한 번, 전송·오픈 수를 적을 표를 만듭니다</p>
-              <p className="empty-state__description text-body perf-muted">
-                유입·신청은 GA4 에서 바로 셉니다. 전송 수·오픈 수만 자동으로 가져올 수 없어서,
-                직접 적은 숫자를 BigQuery 에 표({conf.sendsDataset}.coldmail_sends)로 저장합니다.
-              </p>
-            </div>
-            <div className="empty-state__actions">
-              <button onClick={makeTable} disabled={busy} className="btn btn--primary btn--md text-button-md">
-                {busy ? '만드는 중…' : '테이블 만들기'}
-              </button>
-            </div>
-          </div>
-        )}
-
         {ready && periods.length === 0 && (
           <div className="perf-panel empty-state">
             <div className="empty-state__icon" aria-hidden><SearchX /></div>
@@ -354,6 +266,17 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
 
         {ready && selected && (
           <>
+            {periods.length > 1 && (
+              <div className="perf-periods" role="tablist" aria-label="기간">
+                {periods.map(p => (
+                  <button key={p.id} role="tab" aria-selected={p === selected}
+                    onClick={() => setSelectedId(p.id)}
+                    className={`perf-period-chip text-button-sm${p === selected ? ' perf-period-chip--on' : ''}`}>
+                    {periodLabel(p)}
+                  </button>
+                ))}
+              </div>
+            )}
             <section className="perf-section">
               <div className="perf-section__head">
                 <h3 className="text-page-title perf-period">{periodLabel(selected)}</h3>
@@ -380,59 +303,10 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
               </section>
             )}
 
-            <section className="perf-section">
-              <h3 className="text-card-title perf-section__title">{isCategory ? '전체 기간' : '보낸 기간'}</h3>
-              <div className="perf-panel perf-table-wrap">
-                <table className="perf-table">
-                  <thead>
-                    <tr className="text-table-header-sm">
-                      <th>기간</th><th>캠페인</th><th>시안</th><th className="perf-subject-col">제목</th>
-                      <th className="num">전송</th><th className="num">오픈</th><th className="num">오픈률</th>
-                      <th className="num">유입</th><th className="num">신청 유입</th><th className="num">신청 완료</th><th className="num">전환율</th>
-                      <th>템플릿</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {periods.map(p => p.variants.map((v, i) => (
-                      <tr
-                        key={v.id}
-                        className={`text-table-cell-sm${p === selected ? ' perf-row--on' : ''}${i === 0 ? ' perf-row--first' : ''}`}
-                        onClick={() => setSelectedId(p.id)}
-                      >
-                        {i === 0 && <td rowSpan={p.variants.length} className="perf-cell-period">{periodLabel(p)}</td>}
-                        {i === 0 && <td rowSpan={p.variants.length}>{p.campaign || '–'}</td>}
-                        <td>
-                          <span className="perf-legend__swatch" style={{ background: seriesColor(v.variant) }} />{v.variant}
-                        </td>
-                        <td className="perf-subject-col" title={v.subject}>{v.subject || '–'}</td>
-                        <td className="num perf-cell-input" onClick={e => e.stopPropagation()}>
-                          <NumCell value={v.sent} label={`${periodLabel(p)} 시안 ${v.variant} 전송 수`}
-                            onSave={n => saveCount(v, { sent: n })} />
-                        </td>
-                        <td className="num perf-cell-input" onClick={e => e.stopPropagation()}>
-                          <NumCell value={v.opened} label={`${periodLabel(p)} 시안 ${v.variant} 오픈 수`}
-                            onSave={n => saveCount(v, { opened: n })} />
-                        </td>
-                        <td className="num">{pct(rate(v.opened, v.sent))}</td>
-                        <td className="num">{int(v.visits)}</td>
-                        <td className="num">{int(v.formStarts)}</td>
-                        <td className="num">{int(v.formEnds)}</td>
-                        <td className="num">{pct(rate(v.formEnds, v.opened), 2)}</td>
-                        <td onClick={e => e.stopPropagation()}>
-                          {v.template
-                            ? <button onClick={() => onOpenTemplate(v.template!.key)} className="perf-link" title="미리보기">{v.template.key}</button>
-                            : <span className="perf-muted">–</span>}
-                        </td>
-                      </tr>
-                    )))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="text-helper perf-helper perf-foot">
-                <b>전송·오픈</b>만 발송 도구에서 보고 직접 적으세요. 칸을 눌러 적고 Enter 로 저장합니다.
-                기간·시안·캠페인은 시안 목록에서, 유입·신청은 GA4 에서 자동으로 가져옵니다. 전환율은 신청 완료 ÷ 오픈입니다.
-              </p>
-            </section>
+            <p className="text-helper perf-helper perf-foot">
+              <b>전송·오픈</b>만 저장소 문서(templates/README.md 「전송·오픈」 표)에 직접 적습니다. 커밋하면 1~2분 뒤 반영됩니다.
+              기간·시안·캠페인은 시안 목록에서, 유입·신청은 GA4 에서 자동으로 가져옵니다. 전환율은 신청 완료 ÷ 오픈입니다.
+            </p>
           </>
         )}
       </div>

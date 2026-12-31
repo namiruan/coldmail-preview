@@ -16,7 +16,7 @@ function isDivider(line) {
 }
 
 /** `## 제목` 아래 첫 표를 [{헤더: 값}] 으로 읽는다. */
-function tableUnder(md, heading) {
+export function tableUnder(md, heading) {
   const lines = md.split('\n');
   let i = lines.findIndex(l => l.trim() === heading);
   if (i < 0) return null;
