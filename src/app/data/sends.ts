@@ -7,7 +7,7 @@
  *   사이트 유입 = 기간 안 session_start 중 세션 수동 UTM(소스·매체·캠페인·광고 콘텐츠)이 맞는 사람
  *   신청 유입   = 같은 UTM 세션에서 consult/demo_form_start 를 낸 사람
  *   신청 완료   = 같은 UTM 세션에서 consult/demo_form_end 를 낸 사람
- *   버튼별 유입 = 사이트 유입을 세션 수동 캠페인 × 방문 페이지로 나눈 것
+ *   버튼별 유입 = 사이트 유입을 세션 수동 캠페인 × session_start 가 난 페이지 경로로 나눈 것
  *
  * 예전 BigQuery 쿼리는 「메일로 온 사람이 기간 안 어느 세션에서든 신청한 것」을 셌다.
  * GA4 보고서는 사람 단위로 교집합을 낼 수 없어 「그 UTM 이 붙은 세션의 신청」을 센다.
@@ -24,7 +24,7 @@ const FORM_START = ['consult_form_start', 'demo_form_start'];
 const FORM_END = ['consult_form_end', 'demo_form_end'];
 const TZ = 'Asia/Seoul';
 
-/** 메일 안 버튼(링크) 하나. 캠페인 × 도착 페이지로 GA4 의 방문 페이지와 잇는다. */
+/** 메일 안 버튼(링크) 하나. 캠페인 × 도착 페이지로 GA4 의 session_start 페이지와 잇는다. */
 export interface MailButton {
   label: string;
   campaign: string;
@@ -47,8 +47,10 @@ export interface ButtonStat {
   path: string;
   /** null 이면 GA4 가 없는 사이트로 가는 버튼이라 셀 수 없다 */
   visits: number | null;
-  /** false 면 메일 버튼과 맞지 않는 방문 페이지(다른 주소로 넘겨진 경우·(not set) 등) */
+  /** false 면 어느 버튼인지 가를 수 없는 유입(같은 캠페인 버튼이 여럿이고 페이지도 맞지 않음) */
   matched: boolean;
+  /** matched 가 false 일 때 GA4 가 기록한 페이지 값들 — 왜 못 갈랐는지 보여 준다 */
+  pages?: string[];
 }
 
 /** 시안 하나의 숫자 */
@@ -114,12 +116,15 @@ function filterOf(s: TemplateSpec, events: string[]): FilterExpr {
 const normPath = (p: string = '') => (p.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/').toLowerCase();
 
 /**
- * GA4 의 캠페인 × 방문 페이지 줄을 메일 버튼에 잇는다.
+ * GA4 의 캠페인 × session_start 페이지 줄을 메일 버튼에 잇는다.
+ *   1. 캠페인과 페이지가 같은 버튼
+ *   2. 페이지가 맞지 않으면(다른 주소로 넘겨짐·기록 없음 등) 그 캠페인을 쓰는 버튼이 하나뿐일 때 그 버튼
+ *   3. 그래도 못 가르면 캠페인별 「버튼 구분 안 됨」
  * 같은 캠페인·같은 페이지로 가는 버튼이 둘 이상이면 GA4 로는 가를 수 없어 한 줄로 묶는다.
- * 버튼과 맞지 않는 줄(다른 페이지로 넘겨진 경우 등)은 페이지 경로를 이름으로 둔다.
  */
 function matchButtons(buttons: MailButton[], rows: { dims: string[]; values: number[] }[]): ButtonStat[] {
   const groups = new Map<string, ButtonStat>();
+  const byCampaign = new Map<string, Set<ButtonStat>>();
   const unmeasured: ButtonStat[] = [];
   for (const b of buttons) {
     if (!measurable(b)) {
@@ -127,21 +132,29 @@ function matchButtons(buttons: MailButton[], rows: { dims: string[]; values: num
       continue;
     }
     const k = `${b.campaign}|${normPath(b.path)}`;
-    const g = groups.get(k);
+    let g = groups.get(k);
     if (g) { if (!g.label.split(' · ').includes(b.label)) g.label += ` · ${b.label}`; }
-    else groups.set(k, { label: b.label, campaign: b.campaign, path: b.path, visits: 0, matched: true });
+    else groups.set(k, g = { label: b.label, campaign: b.campaign, path: b.path, visits: 0, matched: true });
+    if (!byCampaign.has(b.campaign)) byCampaign.set(b.campaign, new Set());
+    byCampaign.get(b.campaign)!.add(g);
   }
+  const unknown = new Map<string, ButtonStat>();
   for (const r of rows) {
     const [campaign = '', page = ''] = r.dims;
-    const k = `${campaign}|${normPath(page)}`;
-    const g = groups.get(k);
-    if (g) g.visits = (g.visits ?? 0) + r.values[0];
-    else groups.set(k, { label: `${page || '(not set)'} · ${campaign || '캠페인 없음'}`, campaign, path: page || '(not set)', visits: r.values[0], matched: false });
+    const n = r.values[0] ?? 0;
+    const same = byCampaign.get(campaign);
+    const g = groups.get(`${campaign}|${normPath(page)}`) ?? (same?.size === 1 ? [...same][0] : undefined);
+    if (g) { g.visits = (g.visits ?? 0) + n; continue; }
+    let u = unknown.get(campaign);
+    if (!u) unknown.set(campaign, u = {
+      label: `버튼 구분 안 됨 · ${campaign || '캠페인 없음'}`, campaign, path: '', visits: 0, matched: false, pages: [],
+    });
+    u.visits = (u.visits ?? 0) + n;
+    u.pages!.push(page || '(not set)');
   }
-  const all = [...groups.values()];
   const byVisits = (a: ButtonStat, b: ButtonStat) => (b.visits ?? 0) - (a.visits ?? 0);
-  // 메일 버튼 → 셀 수 없는 버튼 → 버튼과 맞지 않는 방문 페이지
-  return [...all.filter(x => x.matched).sort(byVisits), ...unmeasured, ...all.filter(x => !x.matched).sort(byVisits)];
+  // 메일 버튼 → 셀 수 없는 버튼 → 어느 버튼인지 가를 수 없는 유입
+  return [...[...groups.values()].sort(byVisits), ...unmeasured, ...[...unknown.values()].sort(byVisits)];
 }
 
 /**
@@ -161,7 +174,9 @@ export async function loadTemplateStats(c: GaConfig, specs: TemplateSpec[]): Pro
     { dateRanges: range(s), metrics: users, dimensionFilter: filterOf(s, FORM_END) },
     {
       dateRanges: range(s), metrics: users, limit: 100,
-      dimensions: [{ name: 'sessionManualCampaignName' }, { name: 'landingPage' }],
+      // 방문 페이지(landingPage)는 세션의 첫 page_view 라 기록이 없으면 (not set) 이 된다.
+      // session_start 이벤트의 페이지 경로가 메일 링크로 도착한 바로 그 주소다.
+      dimensions: [{ name: 'sessionManualCampaignName' }, { name: 'pagePath' }],
       dimensionFilter: filterOf(s, ['session_start']),
     },
   ]);

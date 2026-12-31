@@ -108,18 +108,17 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
 }
 
 /* ══════════════════════════════════════════
-   버튼별 유입 — 사이트 유입 아래, 캠페인 × 방문 페이지
+   버튼별 유입 — 사이트 유입 아래, 캠페인 × 도착 페이지
 ══════════════════════════════════════════ */
-const OTHER_HINT: Record<string, string> = {
-  '(not set)': '시작 페이지가 기록되지 않은 세션입니다. 페이지를 보기 전에 세션이 시작된 경우 등입니다.',
-};
 
 function Buttons({ v }: { v: Variant }) {
   const buttons = v.buttons.filter(b => b.matched);
   const others = v.buttons.filter(b => !b.matched);
   const row = (b: Variant['buttons'][number], muted: boolean) => (
     <li key={`${b.campaign}|${b.path}|${b.label}`} className={`perf-funnel__sub${muted ? ' perf-funnel__sub--muted' : ''}`}
-      title={OTHER_HINT[b.path] ?? `${b.path || '(not set)'} · utm_campaign=${b.campaign || '없음'}`}>
+      title={b.matched
+        ? `${b.path} · utm_campaign=${b.campaign || '없음'}`
+        : `utm_campaign=${b.campaign || '없음'} 링크는 이 메일에 여럿이라, 도착 페이지(${[...new Set(b.pages)].join(', ')})로 버튼을 가르지 못했습니다.`}>
       <span className="perf-funnel__sublabel text-meta">{b.label}</span>
       {b.visits === null
         ? <span className="perf-funnel__na text-meta">측정 안 됨</span>
@@ -134,7 +133,7 @@ function Buttons({ v }: { v: Variant }) {
       {buttons.map(b => row(b, false))}
       {others.length > 0 && (
         <>
-          <li className="perf-funnel__subhead text-helper">버튼과 맞지 않는 시작 페이지</li>
+          <li className="perf-funnel__subhead text-helper">어느 버튼인지 가를 수 없는 유입</li>
           {others.map(b => row(b, true))}
         </>
       )}
