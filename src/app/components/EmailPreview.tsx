@@ -13,6 +13,7 @@ import { EditorPanel } from './EditorPanel';
 import { PerformancePanel, type PerfScope } from './PerformancePanel';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { editUrl } from '../data/repo';
+import { hasPerformance } from '../data/performance';
 
 type DeviceMode = 'desktop' | 'mobile';
 
@@ -407,7 +408,8 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
   // 성과를 보는 중에 위·아래 화살표로 옮기면 옮겨 간 메일의 성과를 보여 준다
   useEffect(() => {
     if (perf?.kind === 'entry' && !perf.templates.some(t => t.key === current.key)) {
-      setPerf({ kind: 'entry', title: current.label, templates: entryOf(current) });
+      // 성과를 셀 수 없는 메일(발신템플릿 등)로 옮기면 성과 화면을 닫는다
+      setPerf(hasPerformance(current) ? { kind: 'entry', title: current.label, templates: entryOf(current) } : null);
     }
   }, [current, perf, entryOf]);
   const sourceHtml = draft ?? current.html;
@@ -563,6 +565,8 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                 {/* 대분류 — 콜드메일 / 발신템플릿. 구역이므로 위에 선을 긋는다 */}
                 <div className="rail__section">
                   <span>{sec.name}</span>
+                  {/* 성과를 GA4 로 셀 수 없는 분류(발신템플릿 등)에는 아이콘을 두지 않는다 */}
+                  {sec.groups.some(g => g.entries.some(e => e.variants.some(hasPerformance))) && (
                   <button
                     onClick={() => setPerf({ kind: 'category', name: sec.name })}
                     aria-pressed={perf?.kind === 'category' && perf.name === sec.name}
@@ -572,6 +576,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                   >
                     <BarChart3 className="ico-sm" />
                   </button>
+                  )}
                 </div>
 
                 {sec.groups.map(g => {
@@ -620,6 +625,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                                   하나가 아니다. 그때는 어느 시안인지 고른 뒤, 아래
                                   시안 줄에서 그 파일로 간다. */}
                               <div className="rail__actions">
+                                {entry.variants.some(hasPerformance) && (
                                 <button
                                   onClick={() => {
                                     setActiveKey(shown.key);
@@ -632,6 +638,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                                 >
                                   <BarChart3 className="ico-sm" />
                                 </button>
+                                )}
                                 {!hasVariants && (
                                   <a
                                     href={blobUrl(shown.path)}

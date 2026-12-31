@@ -86,7 +86,10 @@ export function toPeriods(rows: SendRow[]): Period[] {
  * 둘 다 없으면 잇지 않는다 — 엉뚱한 시안을 보여 주는 것보다 낫다.
  */
 
-const COLD = DEFAULT_TEMPLATES.filter(t => t.category === '콜드메일');
+/** GA4 로 성과를 셀 수 있는 메일 — 콜드메일만 UTM 링크로 사이트 유입을 잴 수 있다 */
+export const hasPerformance = (t: { category?: string }) => t.category === '콜드메일';
+
+const COLD = DEFAULT_TEMPLATES.filter(hasPerformance);
 
 /** "26.06.23~26.12.31" / "26.06.23~" → ['2026-06-23', '2026-12-31' | null] */
 function periodOf(label: string): [string, string | null] | null {
