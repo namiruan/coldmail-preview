@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import {
   Monitor, Smartphone, Check, Mail,
   ChevronDown, ChevronLeft, ChevronUp, Star,
-  MoreHorizontal, Sun, Moon, AlertTriangle, Code2, FileCode2, Settings, EyeOff, ChartLine,
+  MoreHorizontal, Sun, Moon, AlertTriangle, Code2, FileCode2, Settings, EyeOff, BarChart3,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DEFAULT_TEMPLATES, type TemplateStatus } from '../data/defaultTemplates';
@@ -570,7 +570,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                     aria-label={`${sec.name} 전체 성과 보기`}
                     className={`rail__section-perf${perf?.kind === 'category' && perf.name === sec.name ? ' rail__section-perf--on' : ''}`}
                   >
-                    <ChartLine className="ico-sm" />
+                    <BarChart3 className="ico-sm" />
                   </button>
                 </div>
 
@@ -630,7 +630,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                                   aria-label={`${entry.label} 성과 보기`}
                                   className={`rail__act${perfOn ? ' rail__act--on' : ''}`}
                                 >
-                                  <ChartLine className="ico-sm" />
+                                  <BarChart3 className="ico-sm" />
                                 </button>
                                 {!hasVariants && (
                                   <a

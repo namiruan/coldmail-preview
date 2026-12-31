@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  RefreshCw, Settings, AlertTriangle, ChartLine, ExternalLink, Trophy, Eye, X, SearchX,
+  RefreshCw, Settings, AlertTriangle, BarChart3, ExternalLink, Trophy, Eye, X, SearchX,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -310,7 +310,7 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
     <div className="perf">
       <header className="perf-bar">
         <div className="perf-bar__title">
-          <ChartLine className="ico-md perf-bar__icon" />
+          <BarChart3 className="ico-md perf-bar__icon" />
           <h2 className="text-card-title">{title}</h2>
           {isCategory && <span className="text-meta perf-muted">기간 {periods.length}개</span>}
         </div>
@@ -347,7 +347,7 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
           <section className="perf-panel perf-setup">
             {!ready && (
               <div className="perf-setup__intro">
-                <div className="empty-state__icon" aria-hidden><ChartLine /></div>
+                <div className="empty-state__icon" aria-hidden><BarChart3 /></div>
                 <h2 className="text-card-title">콜드메일 성과 시트를 연결하세요</h2>
                 <p className="text-body perf-muted">
                   성과 숫자는 지금처럼 구글 시트와 앱스 스크립트가 셉니다. 시트의 앱스 스크립트를
