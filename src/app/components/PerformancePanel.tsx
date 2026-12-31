@@ -148,6 +148,9 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
   /** BigQuery 오류를 사람 말로 */
   const explain = (e: unknown): string => {
     if (e instanceof BqError) {
+      if (/billing has not been enabled|free tier/i.test(e.message)) {
+        return 'BigQuery 무료(샌드박스) 상태라 숫자를 저장할 수 없습니다. 읽기는 되지만, 전송·오픈을 적으려면 GCP 프로젝트에 결제 계정을 연결해야 합니다. (console.cloud.google.com/billing)';
+      }
       if (e.status === 401) return '로그인이 끝났습니다. 다시 로그인하세요.';
       if (e.status === 403) {
         return `이 구글 계정에 BigQuery 권한이 없습니다. 프로젝트에서 「BigQuery 작업 사용자」와 「BigQuery 데이터 편집자」 역할을 받아야 합니다. (${e.message})`;

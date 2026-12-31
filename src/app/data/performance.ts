@@ -3,7 +3,7 @@
  * 각 줄을 보낸 시안 파일과 잇는다.
  */
 import { DEFAULT_TEMPLATES, type EmailTemplate } from './defaultTemplates';
-import type { SendRow, TemplateSpec } from './sends';
+import { UTM_SOURCES, type SendRow, type TemplateSpec } from './sends';
 
 export interface Variant {
   id: string;
@@ -141,7 +141,8 @@ export function specOf(t: EmailTemplate): TemplateSpec {
     start: p ? p[0] : yearAgo(),
     end: p ? p[1] : null,
     content: t.utm?.content && t.utm.content !== '-' ? t.utm.content : v ? `mail-${v.toLowerCase()}` : null,
-    sources: add(linkValues(t.html, 'utm_source'), t.utm?.source),
+    // 예전 앱스 스크립트처럼 coldmail·kbz_mail 은 늘 함께 센다 — 보낸 때의 링크가 지금 파일과 다를 수 있다
+    sources: [...UTM_SOURCES, ...linkValues(t.html, 'utm_source'), t.utm?.source ?? ''].filter((x, i, a) => x && x !== '-' && a.indexOf(x) === i),
     campaigns: add(linkValues(t.html, 'utm_campaign'), t.utm?.campaign),
     subject: title,
   };

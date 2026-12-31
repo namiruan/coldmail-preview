@@ -166,6 +166,8 @@ FROM s LEFT JOIN counts n USING (k) LEFT JOIN typed t USING (k)`;
 
 /** 시안 하나의 전송·오픈을 저장한다. 그 시안의 줄이 없으면 새로 만든다. */
 export async function saveCounts(c: BqConfig, s: TemplateSpec, sent: number | null, opened: number | null) {
+  // BigQuery 무료(샌드박스) 때 만든 표는 60일 뒤 지워지게 되어 있다. 결제를 켠 뒤에는 이 기한을 없앤다.
+  await query(c, `ALTER TABLE ${sendsRef(c)} SET OPTIONS (expiration_timestamp = NULL)`).catch(() => {});
   await query(c, `
 MERGE ${sendsRef(c)} t
 USING (SELECT @tkey AS template_key) x
