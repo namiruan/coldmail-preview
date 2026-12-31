@@ -635,7 +635,8 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
 .perf-card__subject {
   margin-top: calc(-1 * var(--space-stack-sm));
   color: var(--color-text-label);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  line-height: 1.5;
+  word-break: keep-all; overflow-wrap: anywhere;
 }
 .perf-card__warn {
   display: flex; align-items: center; gap: var(--space-gap-xs);
@@ -720,7 +721,6 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
 .perf-row--first td { border-top: var(--stroke-sm) var(--stroke-solid) var(--color-border-subtle); }
 .perf-row--on td { background: var(--color-surface-brand-subtle); }
 .perf-cell-period { font-variant-numeric: tabular-nums; vertical-align: top; }
-.perf-subject-col { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .perf-link {
   border: 0; padding: 0; background: none; cursor: pointer;
   color: var(--color-text-brand); font-weight: var(--font-weight-heading);
