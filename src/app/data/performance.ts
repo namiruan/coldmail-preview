@@ -3,7 +3,7 @@
  * 각 줄을 보낸 시안 파일과 잇는다.
  */
 import { DEFAULT_TEMPLATES, type EmailTemplate } from './defaultTemplates';
-import type { SendRow } from './sends';
+import type { SendRow, TemplateSpec } from './sends';
 
 export interface Variant {
   id: string;
@@ -114,3 +114,38 @@ export function periodLabel(p: { start: string; end: string | null }): string {
     : p.end.slice(2).replace(/-/g, '.');
   return `${s} ~ ${e}`;
 }
+
+/* ── 시안에서 셀 조건 만들기 ──────────────────
+ * 기간 = 시안 이름(26.06.23~26.12.31). 이름에 기간이 없는 시안(단일홍보 등)은 최근 1년.
+ * utm_source·utm_campaign = 메일 안 링크에 적힌 값 전부(시안 문서 값도 더한다).
+ * utm_content = 시안 문서 값, 없으면 A/B 에 따라 mail-a / mail-b.
+ */
+const decodeAmp = (s: string) => s.replace(/&amp;/g, '&');
+function linkValues(html: string, name: string): string[] {
+  const re = new RegExp(`[?&]${name}=([^&"'\\s#]+)`, 'g');
+  return [...new Set([...decodeAmp(html).matchAll(re)].map(m => decodeURIComponent(m[1])))];
+}
+const yearAgo = () => {
+  const d = new Date(Date.now() - 365 * 864e5);
+  return d.toISOString().slice(0, 10);
+};
+
+export function specOf(t: EmailTemplate): TemplateSpec {
+  const p = periodOf(t.label);
+  const v = (t.variant ?? '').toUpperCase();
+  const add = (xs: string[], x?: string) => (x && x !== '-' && !xs.includes(x) ? [...xs, x] : xs);
+  const title = t.html.match(/<title>([\s\S]*?)<\/title>/i)?.[1].trim() ?? '';
+  return {
+    key: t.key,
+    variant: v || '-',
+    start: p ? p[0] : yearAgo(),
+    end: p ? p[1] : null,
+    content: t.utm?.content && t.utm.content !== '-' ? t.utm.content : v ? `mail-${v.toLowerCase()}` : null,
+    sources: add(linkValues(t.html, 'utm_source'), t.utm?.source),
+    campaigns: add(linkValues(t.html, 'utm_campaign'), t.utm?.campaign),
+    subject: title,
+  };
+}
+
+/** 성과를 세는 시안 — 콜드메일 전부 */
+export const COLD_SPECS = (): TemplateSpec[] => COLD.map(specOf);
