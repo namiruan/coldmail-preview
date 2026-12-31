@@ -14,9 +14,21 @@ const num = (v: string | undefined): number | null => {
 
 const rows = (tableUnder(doc, COUNTS_HEADING) ?? []) as Record<string, string>[];
 
-/** 시안 키 → 전송·오픈 */
-export const SEND_COUNTS: Record<string, { sent: number | null; opened: number | null }> = Object.fromEntries(
+export interface SendCount {
+  sent: number | null;
+  opened: number | null;
+  /** 비어 있으면 BigQuery 가 센다. BigQuery 에서 지워진 기간만 예전 값을 적는다. */
+  visits: number | null;
+  formStarts: number | null;
+  formEnds: number | null;
+}
+
+/** 시안 키 → 전송·오픈(+ 예전에 세어 둔 유입·신청) */
+export const SEND_COUNTS: Record<string, SendCount> = Object.fromEntries(
   rows
     .filter(r => (r['시안'] ?? '').trim())
-    .map(r => [r['시안'].trim(), { sent: num(r['전송']), opened: num(r['오픈']) }]),
+    .map(r => [r['시안'].trim(), {
+      sent: num(r['전송']), opened: num(r['오픈']),
+      visits: num(r['유입']), formStarts: num(r['신청유입']), formEnds: num(r['신청완료']),
+    }]),
 );

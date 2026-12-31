@@ -128,9 +128,10 @@ FROM s LEFT JOIN counts n USING (k)`;
       sent: SEND_COUNTS[s.key]?.sent ?? null,
       opened: SEND_COUNTS[s.key]?.opened ?? null,
       templateKey: s.key,
-      visits: (r?.visits as number | null) ?? 0,
-      formStarts: (r?.form_starts as number | null) ?? 0,
-      formEnds: (r?.form_ends as number | null) ?? 0,
+      // 문서에 예전 값이 적혀 있으면 그것을 쓴다(BigQuery 에서 지워진 기간)
+      visits: SEND_COUNTS[s.key]?.visits ?? (r?.visits as number | null) ?? 0,
+      formStarts: SEND_COUNTS[s.key]?.formStarts ?? (r?.form_starts as number | null) ?? 0,
+      formEnds: SEND_COUNTS[s.key]?.formEnds ?? (r?.form_ends as number | null) ?? 0,
     };
   });
 }
