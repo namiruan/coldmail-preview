@@ -19,9 +19,15 @@ function TrophyFill({ className, ...rest }: { className?: string; 'aria-label'?:
   );
 }
 
-/** A·B 시리즈 색. dataviz 검증기 통과(ΔE 32, B 는 흰 바탕 대비 낮아 표·라벨을 함께 둔다). */
-const SERIES = { A: 'var(--color-blue-500)', B: 'var(--color-orange-500)' } as const;
+/**
+ * A·B 는 회색 두 단계로만 가른다(A 진하게, B 연하게) — 색은 「이긴 쪽」에만 쓴다.
+ * 트로피가 붙은 막대와 트로피만 브랜드색. 추이 선은 B 를 점선으로 겹쳐 가른다.
+ */
+const SERIES = { A: 'var(--color-gray-700)', B: 'var(--color-gray-400)' } as const;
 export const seriesColor = (v: string) => (v === 'B' ? SERIES.B : SERIES.A);
+const WIN = 'var(--color-blue-500)';
+/** 이긴 값이면 브랜드색, 아니면 시안의 회색 */
+const barColor = (variant: string, won: boolean) => (won ? WIN : seriesColor(variant));
 
 /* ══════════════════════════════════════════
    A/B 카드 — 선택한 기간
@@ -73,6 +79,7 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
     return others.every(o => { const x = f(o); return x !== null && mine > x; });
   };
   const winOpen = best(x => rate(x.opened, x.sent));
+  const maxConv = Math.max(0, ...[v, ...others].map(x => rate(x.formEnds, x.opened) ?? 0));
   const winConv = best(x => rate(x.formEnds, x.opened));
 
   return (
@@ -100,14 +107,16 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
           <span className="text-meta perf-kpi__label">오픈률 {winOpen && <TrophyFill className="ico-badge perf-win" aria-label="더 높음" />}</span>
           <span className="perf-kpi__value">{pct(open)}</span>
           {/* 미터 — 꽉 찬 길이가 전송 전체, 채운 길이가 오픈 */}
-          <Meter ratio={open} color={seriesColor(v.variant)} label={`전송 대비 오픈 ${pct(open)}`} />
+          <Meter ratio={open} color={barColor(v.variant, winOpen)} label={`전송 대비 오픈 ${pct(open)}`} />
           {open !== null && <span className="text-helper perf-helper">전송 {int(v.sent)} 중 {int(v.opened)}</span>}
         </div>
         <div className="perf-kpi">
           <span className="text-meta perf-kpi__label">전환율 {winConv && <TrophyFill className="ico-badge perf-win" aria-label="더 높음" />}</span>
           <span className="perf-kpi__value">{pct(conv, 2)}</span>
-          {/* 1% 안팎이라 막대로는 보이지 않는다 — 사람 수로 풀어 쓴다 */}
-          {conv !== null && <span className="text-helper perf-helper">오픈 1,000명 중 {perMille(conv)}명 신청 완료</span>}
+          {/* 1% 안팎이라 오픈 전체 대비로는 보이지 않는다 — 같은 기간 A·B 가운데 높은 쪽을 꽉 찬 길이로 */}
+          <Meter ratio={conv === null || !maxConv ? null : conv / maxConv} color={barColor(v.variant, winConv)}
+            label={`전환율 ${pct(conv, 2)}`} />
+          {conv !== null && <span className="text-helper perf-helper">오픈 {int(v.opened)} 중 {int(v.formEnds)}</span>}
         </div>
       </div>
 
@@ -127,7 +136,6 @@ export function VariantCard({ v, others, max, onOpen, onEdit }: {
 /* ══════════════════════════════════════════
    미터 — 비율 하나를 전체 길이에 견준다
 ══════════════════════════════════════════ */
-const perMille = (r: number) => (r * 1000).toLocaleString('ko-KR', { maximumFractionDigits: 1 });
 
 function Meter({ ratio, color, label, size = 'md' }: {
   ratio: number | null; color: string; label: string; size?: 'sm' | 'md';
@@ -202,7 +210,7 @@ export function CompareCards({ periods, showGroup, onOpen }: {
           <div className="perf-kpi">
             <span className="text-meta perf-kpi__label">전체 오픈률</span>
             <span className="perf-kpi__value">{pct(rate(tot.opened, tot.sent))}</span>
-            <Meter ratio={rate(tot.opened, tot.sent)} color="var(--color-text-brand)" label={`전체 오픈률 ${pct(rate(tot.opened, tot.sent))}`} />
+            <Meter ratio={rate(tot.opened, tot.sent)} color="var(--color-gray-500)" label={`전체 오픈률 ${pct(rate(tot.opened, tot.sent))}`} />
           </div>
           <div className="perf-kpi">
             <span className="text-meta perf-kpi__label">전체 전환율</span>
@@ -248,12 +256,12 @@ export function CompareCards({ periods, showGroup, onOpen }: {
                     <span className="perf-cmp__stat">
                       <span className="text-meta perf-kpi__label">오픈률 {win(o !== null && o === bestOpen)}</span>
                       <span className="perf-cmp__num">{pct(o)}</span>
-                      <Meter size="sm" ratio={o} color={seriesColor(v.variant)} label={`전송 대비 오픈 ${pct(o)}`} />
+                      <Meter size="sm" ratio={o} color={barColor(v.variant, o !== null && o === bestOpen)} label={`전송 대비 오픈 ${pct(o)}`} />
                     </span>
                     <span className="perf-cmp__stat">
                       <span className="text-meta perf-kpi__label">전환율 {win(c !== null && c === bestConv)}</span>
                       <span className="perf-cmp__num">{pct(c, 2)}</span>
-                      <Meter size="sm" ratio={c === null || !maxConv ? null : c / maxConv} color={seriesColor(v.variant)}
+                      <Meter size="sm" ratio={c === null || !maxConv ? null : c / maxConv} color={barColor(v.variant, c !== null && c === bestConv)}
                         label={`전환율 ${pct(c, 2)}`} />
                     </span>
                   </span>
@@ -297,7 +305,7 @@ export function Trend({ periods, metric, title, digits }: {
         <span className="perf-legend">
           {keys.map(k => (
             <span key={k} className="perf-legend__item text-meta">
-              <span className="perf-legend__swatch" style={{ background: seriesColor(k) }} />시안 {k}
+              <span className={`perf-legend__swatch${k === 'B' ? ' perf-legend__swatch--dash' : ''}`} style={k === 'B' ? undefined : { background: seriesColor(k) }} />시안 {k}
             </span>
           ))}
         </span>
@@ -317,6 +325,7 @@ export function Trend({ periods, metric, title, digits }: {
             />
             {keys.map(k => (
               <Line key={k} type="monotone" dataKey={k} stroke={seriesColor(k)} strokeWidth={2}
+                strokeDasharray={k === 'B' ? '6 4' : undefined}
                 dot={{ r: 4, strokeWidth: 2, fill: 'var(--color-surface-base)' }}
                 activeDot={{ r: 5 }} connectNulls isAnimationActive={false} />
             ))}
