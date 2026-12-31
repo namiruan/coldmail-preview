@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
   Monitor, Smartphone, Check, Mail,
   ChevronDown, ChevronLeft, ChevronUp, Star,
@@ -10,6 +10,7 @@ import { DEFAULT_TEMPLATES, type TemplateStatus } from '../data/defaultTemplates
 import { blobUrl, DOC_PATH } from '../data/repo';
 import { variantKind } from '../data/variantKind.js';
 import { EditorPanel } from './EditorPanel';
+import { AppNav } from './AppNav';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { editUrl } from '../data/repo';
 
@@ -273,8 +274,11 @@ function DarkModeBanner({ isDark, isFixed }: { isDark: boolean; isFixed: boolean
 export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?: boolean } = {}) {
   const templates = DEFAULT_TEMPLATES;
   const navigate = useNavigate();
+  // 성과 화면에서 「09a 보기」로 넘어오면 ?t=09a 로 그 시안을 연다.
+  const [params] = useSearchParams();
+  const linked = templates.find(t => t.key === params.get('t'));
   // A/B 묶음은 id를 공유하므로 선택 상태는 줄마다 고유한 key로 잡는다.
-  const [activeKey, setActiveKey] = useState(templates[0]?.key ?? '01');
+  const [activeKey, setActiveKey] = useState(linked?.key ?? templates[0]?.key ?? '01');
   const [device, setDevice] = useState<DeviceMode>('desktop');
   const [darkMode, setDarkMode] = useState(false);
 
@@ -285,9 +289,14 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
   const [hidden, setHidden] = useState<Set<TemplateStatus>>(() => {
     try {
       const saved = localStorage.getItem('coldmail:hidden');
-      if (saved !== null) return new Set(saved ? saved.split(',') as TemplateStatus[] : []);
+      if (saved !== null) {
+        const set = new Set(saved ? saved.split(',') as TemplateStatus[] : []);
+        // 링크로 고른 시안이 목록에서 감춰져 있으면 그 상태를 켠다
+        if (linked) set.delete(linked.status);
+        return set;
+      }
     } catch { /* 못 읽어도 기본값으로 돈다 */ }
-    return new Set<TemplateStatus>(['ended']);
+    return new Set<TemplateStatus>(linked?.status === 'ended' ? [] : ['ended']);
   });
   useEffect(() => {
     try { localStorage.setItem('coldmail:hidden', [...hidden].join(',')); } catch { /* 저장 못 해도 동작에는 지장 없다 */ }
@@ -452,6 +461,8 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
             <Settings />
           </a>
         </div>
+
+        <AppNav />
 
         <div className="app__tools">
           <Segment<DeviceMode>
