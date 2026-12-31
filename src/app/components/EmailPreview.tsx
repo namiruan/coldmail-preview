@@ -289,8 +289,11 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
    * 주소에 남겨 두어 새로고침·공유해도 같은 화면이 열린다.
    *   ?t=09a&perf=entry   → 그 항목의 성과
    *   ?perf=콜드메일       → 분류 전체 성과
+   *   ?group=퇴직공제      → 소분류의 메일끼리 비교
    */
   const [perf, setPerf] = useState<PerfScope | null>(() => {
+    const g = params.get('group');
+    if (g) return { kind: 'group', name: g };
     const v = params.get('perf');
     if (!v) return null;
     if (v === 'entry') return linked ? { kind: 'entry', title: linked.label, templates: entryOf(linked) } : null;
@@ -301,6 +304,7 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
   useEffect(() => {
     const next = new URLSearchParams();
     if (perf?.kind === 'category') next.set('perf', perf.name);
+    else if (perf?.kind === 'group') next.set('group', perf.name);
     else {
       next.set('t', activeKey);
       if (perf) next.set('perf', 'entry');
@@ -581,9 +585,11 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
 
                 {sec.groups.map(g => {
                   const isCollapsed = collapsed.has(g.name);
+                  const groupPerfOn = perf?.kind === 'group' && perf.name === g.name;
                   return (
                     /* 묶음 사이는 선으로 가른다 — 면은 선택에만 남긴다 */
                     <div key={g.name} className="rail__fold">
+                      <div className="rail__group-row">
                       <button
                         onClick={() => toggleGroup(g.name)}
                         className="rail__group"
@@ -600,6 +606,19 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                           {g.entries.length}
                         </span>
                       </button>
+                      {/* 소분류 성과 — 그 묶음의 메일끼리 전송·오픈·오픈률·전환율을 비교한다 */}
+                      {g.entries.some(e => e.variants.some(hasPerformance)) && (
+                        <button
+                          onClick={() => setPerf({ kind: 'group', name: g.name })}
+                          aria-pressed={groupPerfOn}
+                          title={`${g.name} 메일 성과 비교`}
+                          aria-label={`${g.name} 메일 성과 비교`}
+                          className={`rail__section-perf rail__group-perf${groupPerfOn ? ' rail__section-perf--on' : ''}`}
+                        >
+                          <BarChart3 className="ico-sm" />
+                        </button>
+                      )}
+                      </div>
 
                       {!isCollapsed && g.entries.map(entry => {
                         // 선택된 시안이 이 항목 안에 있으면 그걸, 아니면 첫 시안을 대표로 쓴다
@@ -737,6 +756,13 @@ export function EmailPreview({ initialEditorOpen = false }: { initialEditorOpen?
                   setActiveKey(t.key);
                 }
                 setPerf(null);
+              }}
+              onOpenDetail={key => {
+                const t = templates.find(x => x.key === key);
+                if (!t) return;
+                setHidden(prev => { const n = new Set(prev); n.delete(t.status); return n; });
+                setActiveKey(t.key);
+                setPerf({ kind: 'entry', title: t.label, templates: entryOf(t) });
               }}
             />
           </main>

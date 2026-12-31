@@ -11,7 +11,7 @@ import {
 } from '../data/ga4';
 import { loadTemplateStats, type SendRow } from '../data/sends';
 import { toPeriods, rate, pct, int, periodLabel, COLD_SPECS, type Period } from '../data/performance';
-import { VariantCard, Trend } from './PerfCharts';
+import { VariantCard, Trend, CompareTable } from './PerfCharts';
 
 const SETUP_DOC = 'docs/performance-setup.md';
 
@@ -56,9 +56,10 @@ function SettingsForm({ initial, onSave, onCancel, onSignOut }: {
    범위 — 메일 하나, 또는 분류 전체
 ══════════════════════════════════════════ */
 
-/** 무엇의 성과를 볼지. 목록 항목(시안 묶음) 하나, 또는 분류(콜드메일·발신템플릿) 전체. */
+/** 무엇의 성과를 볼지. 목록 항목(시안 묶음) 하나, 소분류(안면인식서비스·퇴직공제 …), 또는 분류(콜드메일) 전체. */
 export type PerfScope =
   | { kind: 'entry'; title: string; templates: EmailTemplate[] }
+  | { kind: 'group'; name: string }
   | { kind: 'category'; name: string };
 
 /**
@@ -70,6 +71,7 @@ function inScope(p: Period, scope: PerfScope): Period | null {
     if (scope.name === '콜드메일') return p;
     return p.variants.some(v => v.template?.category === scope.name) ? p : null;
   }
+  if (scope.kind === 'group') return p.variants.some(v => v.template?.group === scope.name) ? p : null;
   const keys = new Set(scope.templates.map(t => t.key));
   return p.variants.some(v => v.template && keys.has(v.template.key)) ? p : null;
 }
@@ -86,10 +88,12 @@ type Status =
 /* ══════════════════════════════════════════
    패널
 ══════════════════════════════════════════ */
-export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
+export function PerformancePanel({ scope, onOpenTemplate, onOpenDetail, onClose }: {
   scope: PerfScope;
   /** 시안 미리보기로 가기 */
   onOpenTemplate: (key: string) => void;
+  /** 목록 표에서 메일을 눌렀을 때 — 그 메일의 상세 성과로 */
+  onOpenDetail: (key: string) => void;
   onClose: () => void;
 }) {
   const [conf, setConf] = useState<GaConfig>(loadConfig);
@@ -103,8 +107,12 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const isCategory = scope.kind === 'category';
-  const title = isCategory ? `${scope.name} 전체 성과` : `${scope.title} 성과`;
-  const scopeKey = isCategory ? `c:${scope.name}` : `e:${scope.templates.map(t => t.key).join(',')}`;
+  const isGroup = scope.kind === 'group';
+  /** 분류·소분류는 메일 목록 표로 비교하고, 줄을 누르면 그 메일의 상세로 간다 */
+  const listView = isCategory || isGroup;
+  const title = scope.kind === 'category' ? `${scope.name} 전체 성과`
+    : scope.kind === 'group' ? `${scope.name} 메일 성과 비교` : `${scope.title} 성과`;
+  const scopeKey = scope.kind === 'entry' ? `e:${scope.templates.map(t => t.key).join(',')}` : `${scope.kind[0]}:${scope.name}`;
   useEffect(() => { setSelectedId(null); }, [scopeKey]);
 
   /** GA4 오류를 사람 말로 */
@@ -180,7 +188,7 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
         <div className="perf-bar__title">
           <BarChart3 className="ico-md perf-bar__icon" />
           <h2 className="text-card-title">{title}</h2>
-          {isCategory && ready && <span className="text-meta perf-muted">기간 {periods.length}개</span>}
+          {(isCategory || isGroup) && ready && <span className="text-meta perf-muted">기간 {periods.length}개</span>}
         </div>
         <span className="perf-spacer" />
         {ready && stamp && <span className="text-meta perf-stamp">{stamp}에 셈</span>}
@@ -256,13 +264,27 @@ export function PerformancePanel({ scope, onOpenTemplate, onClose }: {
           <div className="perf-panel empty-state">
             <div className="empty-state__icon" aria-hidden><SearchX /></div>
             <div className="empty-state__body">
-              <p className="empty-state__title text-body">{scope.kind === 'category' ? scope.name : scope.title} 성과는 세지 않습니다</p>
+              <p className="empty-state__title text-body">{scope.kind === 'entry' ? scope.title : scope.name} 성과는 세지 않습니다</p>
               <p className="empty-state__description text-body perf-muted">성과는 콜드메일만 셉니다.</p>
             </div>
           </div>
         )}
 
-        {ready && selected && (
+        {ready && listView && periods.length > 0 && (
+          <>
+            <section className="perf-section">
+              <CompareTable periods={periods} showGroup={isCategory} onOpen={onOpenDetail} />
+            </section>
+            {periods.length > 1 && (
+              <section className="perf-section perf-trends">
+                <Trend periods={periods} title="오픈률 추이" digits={1} metric={v => rate(v.opened, v.sent)} />
+                <Trend periods={periods} title="전환율 추이" digits={2} metric={v => rate(v.formEnds, v.opened)} />
+              </section>
+            )}
+          </>
+        )}
+
+        {ready && !listView && selected && (
           <>
             {periods.length > 1 && (
               <div className="perf-periods" role="tablist" aria-label="기간">

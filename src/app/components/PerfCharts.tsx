@@ -130,6 +130,95 @@ function Buttons({ v }: { v: Variant }) {
 }
 
 /* ══════════════════════════════════════════
+   소분류 비교 — 메일(기간 × 시안)마다 전송·오픈·오픈률·전환율
+══════════════════════════════════════════ */
+export function CompareTable({ periods, showGroup, onOpen }: {
+  periods: Period[];
+  /** 분류 전체에서는 소분류(안면인식서비스·퇴직공제 …)도 보여 준다 */
+  showGroup?: boolean;
+  /** 줄을 누르면 — 그 메일의 상세 성과로 */
+  onOpen: (key: string) => void;
+}) {
+  const all = periods.flatMap(p => p.variants);
+  // 각 열에서 가장 높은 메일에 트로피 — 전송·오픈이 없는 줄은 비교에서 뺀다
+  const top = (f: (v: Variant) => number | null) => {
+    const xs = all.map(f).filter((x): x is number => x !== null);
+    return xs.length > 1 ? Math.max(...xs) : null;
+  };
+  const openRate = (v: Variant) => rate(v.opened, v.sent);
+  const convRate = (v: Variant) => rate(v.formEnds, v.opened);
+  const bestOpen = top(openRate);
+  const bestConv = top(convRate);
+  const sum = (f: (v: Variant) => number | null) => {
+    const xs = all.map(f).filter((x): x is number => x !== null);
+    return xs.length ? xs.reduce((a, b) => a + b, 0) : null;
+  };
+  // 합계는 전송·오픈이 적힌 메일만 — 비율의 분자·분모가 같은 메일에서 오게
+  const counted = all.filter(v => v.sent !== null && v.opened !== null);
+  const tot = {
+    sent: sum(v => v.sent), opened: sum(v => v.opened),
+    formEnds: counted.length ? counted.reduce((a, v) => a + (v.formEnds ?? 0), 0) : null,
+    openedCounted: counted.length ? counted.reduce((a, v) => a + (v.opened ?? 0), 0) : null,
+  };
+  const win = (on: boolean) => on && <Trophy className="ico-badge perf-win" aria-label="가장 높음" />;
+
+  return (
+    <div className="perf-table-wrap">
+      <table className="perf-table text-table-cell-md">
+        <thead>
+          <tr>
+            <th>기간</th>
+            {showGroup && <th>메일</th>}
+            <th>시안</th>
+            <th>제목</th>
+            <th className="num">전송</th>
+            <th className="num">오픈</th>
+            <th className="num">오픈률</th>
+            <th className="num">전환율</th>
+          </tr>
+        </thead>
+        <tbody>
+          {periods.map(p => p.variants.map((v, i) => {
+            const o = openRate(v);
+            const c = convRate(v);
+            return (
+              <tr key={v.id} className={i === 0 ? 'perf-row--first' : undefined}
+                onClick={() => v.template && onOpen(v.template.key)}
+                title={v.template ? `${v.template.key} 상세 성과 보기` : undefined}>
+                {i === 0 && <td className="perf-cell-period" rowSpan={p.variants.length}>{periodLabel(p)}</td>}
+                {showGroup && i === 0 && (
+                  <td className="perf-cell-period" rowSpan={p.variants.length}>{v.template?.group ?? '–'}</td>
+                )}
+                <td>
+                  <span className="perf-cell-variant">
+                    <span className="perf-card__chip" style={{ background: seriesColor(v.variant) }} aria-hidden />
+                    {v.variant}
+                  </span>
+                </td>
+                <td className="perf-cell-subject" title={v.subject}>{v.subject}</td>
+                <td className="num">{int(v.sent)}</td>
+                <td className="num">{int(v.opened)}</td>
+                <td className="num"><span className="perf-cell-rate">{win(o !== null && o === bestOpen)}{pct(o)}</span></td>
+                <td className="num"><span className="perf-cell-rate">{win(c !== null && c === bestConv)}{pct(c, 2)}</span></td>
+              </tr>
+            );
+          }))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={showGroup ? 4 : 3}>합계</td>
+            <td className="num">{int(tot.sent)}</td>
+            <td className="num">{int(tot.opened)}</td>
+            <td className="num">{pct(rate(tot.opened, tot.sent))}</td>
+            <td className="num">{pct(rate(tot.formEnds, tot.openedCounted), 2)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════
    추이 — 기간별 A/B
 ══════════════════════════════════════════ */
 export function Trend({ periods, metric, title, digits }: {

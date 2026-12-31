@@ -734,6 +734,11 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
   border-bottom: var(--stroke-sm) var(--stroke-solid) var(--color-border-faint);
 }
 .perf-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.perf-table th.num { text-align: right; }
+.perf-table tfoot td { font-weight: var(--font-weight-heading); background: var(--color-surface-subtle); border-bottom: 0; }
+.perf-cell-subject { max-width: 360px; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-label); }
+.perf-cell-variant { display: inline-flex; align-items: center; gap: var(--space-gap-xs); }
+.perf-cell-rate { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-gap-xs); }
 .perf-table tbody tr { cursor: pointer; }
 .perf-table tbody tr:hover td { background: var(--color-action-neutral-faint); }
 .perf-row--first td { border-top: var(--stroke-sm) var(--stroke-solid) var(--color-border-subtle); }
@@ -785,6 +790,10 @@ a.app__icon-link:active { background: var(--color-action-neutral-pressed); }
 }
 .rail__section-perf:hover { background: var(--color-action-neutral-faint); color: var(--color-text-brand); }
 .rail__section-perf--on { background: var(--color-surface-brand-tint); color: var(--color-text-brand); }
+/* 소분류 머리줄 — 접기 버튼 옆에 성과 아이콘 */
+.rail__group-row { display: flex; align-items: center; gap: var(--space-4); }
+.rail__group-row .rail__group { flex: 1; min-width: 0; }
+.rail__group-perf { flex: none; margin-right: var(--space-4); }
 
 /* ── 추이 차트 그림 칸 — 차트가 칸을 넘어 그리지 않게 ── */
 .perf-trend__plot { min-width: 0; }
