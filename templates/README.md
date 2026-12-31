@@ -13,8 +13,10 @@
 | 08 | 콜드메일 | 퇴직공제 | 26.04.02~26.04.06 | B | 08b-premium-title-ab.html | 운영종료 | coldmail | email | title_ab | - |
 | 04 | 콜드메일 | 퇴직공제 | 26.04.07~26.06.18 | A | 04a-severance-agency.html | 운영종료 | coldmail | email | - | - |
 | 04 | 콜드메일 | 퇴직공제 | 26.04.07~26.06.18 | B | 04b-severance-agency.html | 운영종료 | coldmail | email | - | - |
-| 09 | 콜드메일 | 퇴직공제 | 26.06.23~ | A | 09a-face-section-ab.html | 사용중 | coldmail | email | - | - |
-| 09 | 콜드메일 | 퇴직공제 | 26.06.23~ | B | 09b-face-section-ab.html | 사용중 | coldmail | email | - | - |
+| 09 | 콜드메일 | 퇴직공제 | 26.06.23~26.12.31 | A | 09a-face-section-ab.html | 운영종료 | coldmail | email | - | - |
+| 09 | 콜드메일 | 퇴직공제 | 26.06.23~26.12.31 | B | 09b-face-section-ab.html | 운영종료 | coldmail | email | - | - |
+| 10 | 콜드메일 | 퇴직공제 | 27.01.01~ | A | 10a-face-section-ab.html | 사용중 | coldmail | email | - | - |
+| 10 | 콜드메일 | 퇴직공제 | 27.01.01~ | B | 10b-face-section-ab.html | 사용중 | coldmail | email | - | - |
 | 05 | 발신템플릿 | 홈페이지용 | 가이드북 메일 전송 | - | 05-guidebook.html | 미사용 | guidebook | email | - | - |
 | 06 | 발신템플릿 | 인트라넷용 | 최종 계약서 | - | 06-quote.html | 사용중 | - | - | - | - |
 | 07 | 발신템플릿 | 홈페이지용 | 예상 견적서 | - | 07-quote-estimate.html | 미사용 | - | - | - | - |
